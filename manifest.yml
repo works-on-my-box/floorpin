@@ -1,0 +1,25 @@
+modules:
+  jira:projectPage:
+    - key: floorpin-floor-plan
+      resource: main
+      resolver:
+        function: resolver
+      title: Floor plan
+      icon: resource:main;icon.svg
+  function:
+    - key: resolver
+      handler: index.handler
+resources:
+  - key: main
+    path: static/floorpin/build
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - storage:app
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/8271e83f-7a5d-4796-9951-f3f2ad5c1500
