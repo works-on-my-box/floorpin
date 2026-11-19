@@ -109,8 +109,8 @@ button { font: inherit; }
 }
 
 /* Раскладка: план и список рядом, на узком экране — друг под другом */
-.fp-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
-@media (max-width: 900px) { .fp-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; } }
+.fp-layout { display: grid; grid-template-columns: minmax(0, 1fr) 272px; gap: 16px; align-items: start; }
+@media (max-width: 720px) { .fp-layout { grid-template-columns: minmax(0, 1fr); } }
 
 .fp-plan-card, .fp-side {
   border: 1px solid var(--ds-border, #091E4224); border-radius: var(--fp-radius-card);
@@ -181,7 +181,7 @@ html[data-color-mode="dark"] .fp-plan img { filter: brightness(0.92); }
   font-size: 12px; line-height: 16px; font-weight: 400;
 }
 .fp-list { list-style: none; margin: 12px -16px -16px; padding: 0; max-height: 560px; overflow-y: auto; }
-@media (max-width: 900px) { .fp-list { max-height: none; } }
+@media (max-width: 720px) { .fp-list { max-height: none; } }
 .fp-item { padding: 12px 16px; border-top: 1px solid var(--ds-border, #091E4224); }
 .fp-item--placing { background: var(--ds-background-selected, #E9F2FF); }
 .fp-item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

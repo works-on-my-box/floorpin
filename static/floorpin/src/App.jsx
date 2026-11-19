@@ -32,6 +32,7 @@ export default function App({ ctx }) {
   const [plan, setPlan] = useState({ src: null, error: '', ms: null });
   const [planTry, setPlanTry] = useState(0);
   const planStart = useRef(0);
+  const planCard = useRef(null);
 
   const loadIssues = useCallback(async () => {
     setIssues({ state: 'loading', more: false, error: '' });
@@ -84,6 +85,11 @@ export default function App({ ctx }) {
       .catch((e) => { if (live) setPlan({ src: null, error: e.message, ms: null }); });
     return () => { live = false; };
   }, [floor && floor.id, floor && floor.plan.attachmentId, planTry]);
+
+  // на узком экране список под планом — при «Place on plan» план прокручивается в окно
+  useEffect(() => {
+    if (placing && planCard.current) planCard.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [placing]);
 
   useEffect(() => {
     if (!placing) return undefined;
@@ -196,7 +202,7 @@ export default function App({ ctx }) {
       )}
 
       <div className="fp-layout">
-        <section className="fp-plan-card" aria-label={`Floor plan: ${floor.name}`}>
+        <section ref={planCard} className="fp-plan-card" aria-label={`Floor plan: ${floor.name}`}>
           {plan.src ? (
             <PlanView
               src={plan.src} floor={floor} pins={shownPins} canEdit={canEdit} placing={placing}
