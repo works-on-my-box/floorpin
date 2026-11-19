@@ -1,0 +1,175 @@
+// Чистая логика Floorpin: модель данных (карта сборки, раздел 2), координаты булавок, фильтры, кодирование картинки плана.
+// Используется и сервером (src/index.js), и интерфейсом (static/floorpin/src) — без обращений к сети и платформе.
+
+export const PIN_KEY = 'floorpin.pin';
+export const PLANS_SUMMARY = 'Floorpin: floor plans (do not close)';
+export const MAX_PLAN_SIDE = 2000;
+// Запрос из интерфейса в функцию Forge — не больше 500 КБ; base64 раздувает байты на треть, плюс поля запроса.
+export const UPLOAD_BUDGET = 350000;
+export const PLAN_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+export const FLOOR_NAME_MAX = 60;
+export const PAGE_SIZE = 100;
+
+export const buildingKey = (projectId) => `building:${projectId}`;
+
+export const emptyBuilding = () => ({ v: 1, plansIssue: null, floors: [] });
+
+const isObj = (o) => o !== null && typeof o === 'object' && !Array.isArray(o);
+const finite = (n) => typeof n === 'number' && Number.isFinite(n);
+
+// Здание из хранилища: недостающее — по умолчанию, чужие поля (handover, trades…) — как есть, этажи — по порядку.
+export function normalizeBuilding(raw) {
+  if (!isObj(raw)) return emptyBuilding();
+  const floors = Array.isArray(raw.floors)
+    ? raw.floors.filter((f) => isObj(f) && typeof f.id === 'string' && f.id && isObj(f.plan))
+    : [];
+  floors.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  return { ...raw, v: 1, plansIssue: typeof raw.plansIssue === 'string' ? raw.plansIssue : null, floors };
+}
+
+// Идентификатор этажа: f1, f2… — следующий за наибольшим (уникален внутри здания).
+export function nextFloorId(floors) {
+  let max = 0;
+  for (const f of floors || []) {
+    const m = /^f(\d+)$/.exec(f.id || '');
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return `f${max + 1}`;
+}
+
+export function cleanFloorName(name) {
+  return typeof name === 'string' ? name.replace(/\s+/g, ' ').trim() : '';
+}
+
+// Проверка данных нового этажа; null — всё в порядке, иначе текст ошибки для человека.
+export function floorInputError(building, { name, w, h, mime, bytes }) {
+  const n = cleanFloorName(name);
+  if (!n) return 'Give the floor a name.';
+  if (n.length > FLOOR_NAME_MAX) return `Keep the floor name under ${FLOOR_NAME_MAX} characters.`;
+  if ((building.floors || []).some((f) => cleanFloorName(f.name).toLowerCase() === n.toLowerCase())) {
+    return `There is already a floor called "${n}".`;
+  }
+  if (!PLAN_TYPES.includes(mime)) return 'Use a PNG, JPG or WebP image.';
+  if (![w, h].every((d) => Number.isInteger(d) && d > 0 && d <= MAX_PLAN_SIDE)) return 'The image size is not valid.';
+  if (!Number.isInteger(bytes) || bytes <= 0) return 'The image is empty.';
+  if (bytes > UPLOAD_BUDGET) return 'The image is too large to upload.';
+  return null;
+}
+
+export function withFloor(building, { name, attachmentId, w, h }) {
+  const floors = building.floors || [];
+  const floor = {
+    id: nextFloorId(floors),
+    name: cleanFloorName(name),
+    order: floors.reduce((m, f) => Math.max(m, (f.order ?? 0) + 1), 0),
+    plan: { attachmentId: String(attachmentId), w, h },
+    labels: [],
+  };
+  return { building: { ...building, floors: [...floors, floor] }, floor };
+}
+
+export const round3 = (n) => Math.round(n * 1000) / 1000;
+export const clamp01 = (n) => Math.min(1, Math.max(0, n));
+
+// Точка экрана → доли ширины и высоты картинки плана (rect — её getBoundingClientRect()).
+export function toFraction(clientX, clientY, rect) {
+  if (!rect || !(rect.width > 0) || !(rect.height > 0)) return null;
+  return {
+    x: round3(clamp01((clientX - rect.left) / rect.width)),
+    y: round3(clamp01((clientY - rect.top) / rect.height)),
+  };
+}
+
+// Перетаскивание: булавка сохраняет смещение от точки, за которую её взяли.
+export const grabOffset = (pin, pointer) => ({ dx: pin.x - pointer.x, dy: pin.y - pointer.y });
+export const dragTo = (pointer, off) => ({ x: round3(clamp01(pointer.x + off.dx)), y: round3(clamp01(pointer.y + off.dy)) });
+
+export const makePin = (floor, x, y) => ({ v: 1, floor, x: round3(clamp01(x)), y: round3(clamp01(y)) });
+
+// Свойство floorpin.pin заявки: {v:1, floor, x, y}; всё, что не по форме, — null.
+export function readPin(value) {
+  if (!isObj(value) || value.v !== 1) return null;
+  if (typeof value.floor !== 'string' || !value.floor || value.floor.length > 40) return null;
+  if (!finite(value.x) || !finite(value.y) || value.x < 0 || value.x > 1 || value.y < 0 || value.y > 1) return null;
+  return { v: 1, floor: value.floor, x: value.x, y: value.y };
+}
+
+// Категория статуса Jira → группа булавки.
+export function statusGroup(categoryKey) {
+  if (categoryKey === 'indeterminate') return 'progress';
+  if (categoryKey === 'done') return 'done';
+  return 'todo';
+}
+
+export const STATUS_LABELS = { todo: 'To do', progress: 'In progress' };
+
+// Заявка из ответа поиска Jira → строка интерфейса.
+export function toIssueRow(issue) {
+  const f = (issue && issue.fields) || {};
+  const status = f.status || {};
+  return {
+    key: issue.key,
+    summary: typeof f.summary === 'string' ? f.summary : '',
+    status: { name: status.name || '', group: statusGroup(status.statusCategory && status.statusCategory.key) },
+    pin: readPin(issue.properties && issue.properties[PIN_KEY]),
+  };
+}
+
+export function openIssuesJql(projectId) {
+  const id = Number(projectId);
+  if (!Number.isInteger(id) || id <= 0) throw new Error('bad project id');
+  return `project = ${id} AND statusCategory != Done ORDER BY created DESC`;
+}
+
+// Булавка «на плане», если её этаж есть в здании; остальные — в списке «Without a pin».
+export function splitByPin(rows, floors) {
+  const ids = new Set((floors || []).map((f) => f.id));
+  const pinned = [];
+  const unpinned = [];
+  for (const r of rows || []) {
+    if (r.status.group === 'done') continue;
+    (r.pin && ids.has(r.pin.floor) ? pinned : unpinned).push(r);
+  }
+  return { pinned, unpinned };
+}
+
+// Фильтры экрана: этаж и статус ('all' | 'todo' | 'progress').
+export function filterPins(pinned, { floorId, status }) {
+  return (pinned || []).filter((r) => r.pin.floor === floorId && (status === 'all' || !status || r.status.group === status));
+}
+
+export function countByStatus(rows) {
+  const c = { all: 0, todo: 0, progress: 0 };
+  for (const r of rows || []) {
+    if (r.status.group === 'done') continue;
+    c.all += 1;
+    c[r.status.group] += 1;
+  }
+  return c;
+}
+
+export const replacePin = (rows, key, pin) => (rows || []).map((r) => (r.key === key ? { ...r, pin } : r));
+
+export const isDrag = (dx, dy, threshold = 4) => dx * dx + dy * dy > threshold * threshold;
+
+export function fitWithin(w, h, max = MAX_PLAN_SIDE) {
+  const scale = Math.min(1, max / Math.max(w, h));
+  return { w: Math.max(1, Math.round(w * scale)), h: Math.max(1, Math.round(h * scale)), scale };
+}
+
+// Можно ли отправить файл как есть, без перекодирования.
+export const canSendOriginal = ({ w, h, type, size }) =>
+  PLAN_TYPES.includes(type) && Math.max(w, h) <= MAX_PLAN_SIDE && size > 0 && size <= UPLOAD_BUDGET;
+
+// Порядок попыток кодирования в браузере: PNG (чертёж остаётся чётким), затем WebP с потерями, затем меньший размер.
+export function encodingLadder(w, h) {
+  const steps = [];
+  const at = (max, type, quality) => ({ ...fitWithin(w, h, max), type, quality });
+  steps.push(at(MAX_PLAN_SIDE, 'image/png'));
+  for (const q of [0.9, 0.8, 0.7]) steps.push(at(MAX_PLAN_SIDE, 'image/webp', q));
+  for (const q of [0.8, 0.7]) steps.push(at(1600, 'image/webp', q));
+  steps.push(at(1280, 'image/webp', 0.7));
+  return steps;
+}
+
+export const ISSUE_KEY_RE = /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/;
