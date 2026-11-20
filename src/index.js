@@ -2,6 +2,7 @@
 // (смотреть — BROWSE_PROJECTS, менять — EDIT_ISSUES), заявки читаются от имени пользователя.
 // Ошибки возвращаются ответом {error, message, detail}, а не исключением: интерфейс их показывает, журнал Forge опаздывает.
 import Resolver from '@forge/resolver';
+import { NeedsAuthenticationError } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import {
   buildingKey, normalizeBuilding, floorInputError, withFloor, toIssueRow, makePin, readPin, ISSUE_KEY_RE,
@@ -11,8 +12,8 @@ import {
   AppError, myProjectPermissions, searchOpenIssues, issueInProject, putPin, createPlansIssue, attachPlan, planBytes,
   portalProjectForUser, requestForUser, issuePinState, putPinAsApp, isServiceProject, issuesByKeys,
 } from './jira';
-import { sampleKey, sampleSummary, mergeRows, ALREADY_LOADED } from './sample';
-import { startJob, currentJob, runJob } from './sample-run';
+import { sampleKey, sampleSummary, mergeRows, ALREADY_LOADED, REMOVAL_UNFINISHED, loadGate } from './sample';
+import { startJob, currentJob, runJob, finishRemoval } from './sample-run';
 
 // Модули портала (manifest.yml).
 const PORTAL_CREATE = 'floorpin-portal-create';
@@ -50,6 +51,7 @@ const define = (name, fn) => resolver.define(name, async (req) => {
   try {
     return { ...(await fn(req)), ms: Date.now() - t0 };
   } catch (e) {
+    if (e instanceof NeedsAuthenticationError) throw e; // платформа сама покажет пользователю окно согласия
     if (e instanceof AppError) return { error: e.code, message: e.message, detail: e.detail, ms: Date.now() - t0 };
     return { error: 'internal', message: 'Something went wrong. Try again.', detail: String(e && e.stack || e).slice(0, 400), ms: Date.now() - t0 };
   }
@@ -132,9 +134,11 @@ define('loadSample', async (req) => {
   const projectId = projectOf(req);
   await requireSampleRights(projectId);
   const record = await kvs.get(sampleKey(projectId));
-  if (record && record.state === 'loaded') return { already: true, message: ALREADY_LOADED, sample: sampleSummary(record) };
-  if (record && record.state === 'removing') {
-    return { job: await currentJob(projectId) || null, message: 'The sample is being removed.' };
+  const gate = loadGate(record);
+  if (gate === 'already') return { already: true, message: ALREADY_LOADED, sample: sampleSummary(record) };
+  if (gate === 'unfinished') {
+    const job = await currentJob(projectId);
+    return job ? { job } : { unfinished: true, message: REMOVAL_UNFINISHED, sample: sampleSummary(record) };
   }
   const started = await startJob(projectId, 'load');
   return { job: await currentJob(projectId, started.jobId) };
@@ -145,8 +149,17 @@ define('removeSample', async (req) => {
   await requireSampleRights(projectId);
   const record = await kvs.get(sampleKey(projectId));
   if (!record) return { none: true, message: 'There is no sample to remove.' };
+  if (record.state === 'removing' && record.floorsRemoved && !(await currentJob(projectId))) return { userStep: true };
   const started = await startJob(projectId, 'remove');
   return { job: await currentJob(projectId, started.jobId) };
+});
+
+// Последний шаг уборки — от имени нажавшего: организации примера (удалить их может только администратор Jira).
+// Вызывает страница сразу после работы очереди или кнопкой «Finish removal»; без нажатия ничего не удаляется.
+define('finishSampleRemoval', async (req) => {
+  const projectId = projectOf(req);
+  await requireSampleRights(projectId);
+  return finishRemoval(projectId);
 });
 
 // Ход работы примера (страница спрашивает раз в секунду).

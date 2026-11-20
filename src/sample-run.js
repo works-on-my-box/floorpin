@@ -11,12 +11,13 @@ import { AppError, call, createPlansIssue, attachPlan } from './jira.js';
 import {
   sampleKey, lockKey, jobKey, requestTypeChoice, isSimpleRequestType, serviceFieldIds, orgActions, withSample,
   withoutSample, issueUpdate, bulkKeys, bulkErrorText, stepToward, MAX_TRANSITION_STEPS, loadTotal, statefulIssues,
-  NOTES, orgRemoval, keptLine, otherRequests, NO_SIMPLE_TYPE, ALREADY_LOADED, ISSUE_BATCH,
+  NOTES, orgRemoval, keptLine, otherRequests, NO_SIMPLE_TYPE, ALREADY_LOADED, ISSUE_BATCH, pendingOrgs, keptNotAdminLine,
+  loadCounts, REMOVAL_UNFINISHED,
 } from './sample.js';
 
 export const QUEUE_KEY = 'floorpin-sample';
 // Платформа — через env: тест подставляет сюда Jira, хранилище и очередь в памяти (test/sample-run.test.mjs).
-export const env = { app: () => api.asApp(), kvs, queue: new Queue({ key: QUEUE_KEY }), readFile: readFileSync, now: () => Date.now() };
+export const env = { app: () => api.asApp(), user: () => api.asUser(), kvs, queue: new Queue({ key: QUEUE_KEY }), readFile: readFileSync, now: () => Date.now() };
 const SLICE_MS = 100000; // одно сообщение работает не дольше ≈100 с (предел функции — 300 с), дальше — следующим сообщением
 const LOCK_TTL = { value: 20, unit: 'MINUTES' };
 
@@ -64,8 +65,8 @@ export async function currentJob(projectId, jobId) {
   if (!id) return null;
   const job = await env.kvs.get(jobKey(id));
   if (!job || job.projectId !== String(projectId)) return null;
-  const { id: jid, op, state, done, total, note, lines, ms, error, phases } = job;
-  return { id: jid, op, state, done, total, note, lines, ms, error, phases };
+  const { id: jid, op, state, done, total, note, lines, ms, error, phases, userStep, counts } = job;
+  return { id: jid, op, state, done, total, note, lines, ms, error, phases, userStep: !!userStep, counts: counts || null };
 }
 
 // ——— Потребитель очереди ———
@@ -156,7 +157,7 @@ async function loadSample(projectId, job, deadline) {
     job.lines.push(ALREADY_LOADED);
     return true;
   }
-  if (rec.state === 'removing') throw new AppError('busy', 'The sample is being removed. Wait until that finishes.');
+  if (rec.state === 'removing') throw new AppError('unfinished', `${REMOVAL_UNFINISHED}.`);
   rec.state = 'loading';
   const save = () => env.kvs.set(sampleKey(projectId), rec);
   const total = loadTotal(d);
@@ -295,6 +296,7 @@ async function loadSample(projectId, job, deadline) {
   rec.state = 'loaded';
   rec.at = new Date().toISOString();
   await save();
+  job.counts = loadCounts(d, rec);
   return true;
 }
 
@@ -329,6 +331,10 @@ async function removeSample(projectId, job, deadline) {
   const rec = await env.kvs.get(sampleKey(projectId));
   if (!rec) {
     job.lines.push('There is no sample to remove.');
+    return true;
+  }
+  if (rec.state === 'removing' && rec.floorsRemoved) { // остался только шаг от имени пользователя
+    job.userStep = true;
     return true;
   }
   rec.state = 'removing';
@@ -384,31 +390,67 @@ async function removeSample(projectId, job, deadline) {
     });
   }
 
-  // 3. Организации, созданные примером: не занятые — удалить (тело {} обязательно); занятые — оставить и сказать
-  const plan = orgRemoval(rec, rec.usage);
-  const ok3 = await timed(job, 'removeOrgs', async () => {
-    let n = 0;
-    for (const o of plan.remove) {
-      n += 1;
-      if (rec.removedOrgs.includes(o.id)) continue;
-      if (timeUp()) return false;
-      await call(app(), route`/rest/servicedeskapi/organization/${o.id}`, { method: 'DELETE', json: {} }).catch(ignore404);
-      rec.removedOrgs.push(o.id);
-      await save();
-      await progress(issueCount + 1 + n, NOTES.removeOrgs(n, plan.remove.length));
-    }
-    for (const o of plan.unlink) {
-      if (rec.unlinked.includes(o.id)) continue;
-      await call(app(), route`/rest/servicedeskapi/servicedesk/${rec.ctx.serviceDeskId}/organization`, { method: 'DELETE', json: { organizationId: Number(o.id) } }).catch(ignore404);
-      rec.unlinked.push(o.id);
-      await save();
-    }
-    return true;
-  });
-  if (!ok3) return false;
-  for (const o of plan.kept) job.lines.push(keptLine(o));
-
-  // 4. Запись примера стирается
-  await env.kvs.delete(sampleKey(projectId));
+  // 3. Переиспользованные организации, которые привязал пример, — отвязать от сервис-деска.
+  // Созданные примером удаляет нажавший (шаг finishRemoval): удалить организацию JSM может только администратор Jira.
+  await timed(job, 'removeOrgs', () => unlinkReused(rec, save));
+  rec.lines = orgRemoval(rec, rec.usage).kept.map(keptLine);
+  rec.userStep = true;
+  await save();
+  job.userStep = true;
   return true;
 }
+
+async function unlinkReused(rec, save) {
+  rec.unlinked = rec.unlinked || [];
+  for (const o of orgRemoval(rec, rec.usage).unlink) {
+    if (rec.unlinked.includes(o.id)) continue;
+    await unlink(rec, o.id);
+    rec.unlinked.push(o.id);
+    await save();
+  }
+}
+
+const unlink = (rec, id) => call(app(), route`/rest/servicedeskapi/servicedesk/${rec.ctx.serviceDeskId}/organization`,
+  { method: 'DELETE', json: { organizationId: Number(id) } }).catch(ignore404);
+
+const STEP_MS = 15000; // шаг от имени пользователя укладывается в ≈20 с одного вызова (предел — 25 с)
+
+// Шаг от имени нажавшего: удалить организации, созданные примером. 204/404 — убрана; 403 — нажавший не администратор
+// Jira: остальные от его имени не пробовать, все оставшиеся отвязать от сервис-деска (от имени приложения) и оставить.
+// Другой ответ — ошибка шага, запись остаётся (страница предложит повтор). В конце запись примера стирается.
+export async function finishRemoval(projectId) {
+  const t0 = env.now();
+  const lock = await env.kvs.get(lockKey(projectId));
+  if (lock && lock.jobId) throw new AppError('busy', 'The sample job is still running. Wait until it finishes.');
+  const rec = await env.kvs.get(sampleKey(projectId));
+  if (!rec) return { done: true, lines: [] };
+  if (rec.state !== 'removing' || !rec.floorsRemoved) throw new AppError('not-ready', 'Remove the sample first.');
+  const save = () => env.kvs.set(sampleKey(projectId), rec);
+  rec.removedOrgs = rec.removedOrgs || [];
+  await unlinkReused(rec, save);
+  const lines = [...(rec.lines || [])];
+  let refused = null;
+  for (const o of pendingOrgs(rec)) {
+    if (env.now() - t0 > STEP_MS) return { more: true, left: pendingOrgs(rec).length };
+    try {
+      await call(env.user(), route`/rest/servicedeskapi/organization/${o.id}`, { method: 'DELETE', json: {} });
+    } catch (e) {
+      const status = e.detail && e.detail.status;
+      if (status === 404) { /* уже убрана */ } else if (status === 403) { refused = e; break; } else throw e;
+    }
+    rec.removedOrgs.push(o.id);
+    await save();
+  }
+  if (refused) {
+    const left = pendingOrgs(rec);
+    for (const o of left) {
+      await unlink(rec, o.id);
+      rec.unlinked = [...new Set([...(rec.unlinked || []), o.id])];
+      await save();
+    }
+    lines.push(keptNotAdminLine(left.length));
+  }
+  await env.kvs.delete(sampleKey(projectId));
+  return { done: true, lines, removed: rec.removedOrgs, refused: refused ? { status: 403, body: (refused.detail && refused.detail.body) || '' } : null };
+}
+

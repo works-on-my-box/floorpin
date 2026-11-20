@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   requestTypeChoice, isSimpleRequestType, serviceFieldIds, orgActions, handoverDate, sampleFloorName, withSample,
   withoutSample, issueUpdate, bulkKeys, bulkErrorText, stepToward, loadTotal, statefulIssues, orgRemoval, keptLine,
-  otherRequests, mergeRows, sampleSummary, sampleKey, NO_SIMPLE_TYPE,
+  otherRequests, mergeRows, sampleSummary, sampleKey, NO_SIMPLE_TYPE, pendingOrgs, keptNotAdminLine, loadCounts,
 } from '../src/sample.js';
 import { readPin, PIN_KEY, normalizeBuilding } from '../src/logic.js';
 
@@ -205,5 +205,24 @@ test('sample summary hides ids and the storage key follows the data model', () =
   assert.equal(sampleKey('10235'), 'sample:10235');
   assert.equal(sampleSummary(undefined), null);
   const s = sampleSummary({ state: 'loaded', name: 'Marrowby House', at: 'x', issues: ['A-1', null, 'A-3'], floorIds: { L2: 'f2', L3: 'f3' }, orgs: [{ id: '1' }] });
-  assert.deepEqual(s, { state: 'loaded', name: 'Marrowby House', at: 'x', requests: 2, floors: 2, firstFloor: 'f2' });
+  assert.deepEqual(s, { state: 'loaded', name: 'Marrowby House', at: 'x', requests: 2, floors: 2, firstFloor: 'f2', userStep: false });
+  assert.equal(sampleSummary({ state: 'removing', userStep: true }).userStep, true);
+});
+
+test('organizations left for the step of the person who pressed; the line for someone who is not a Jira administrator', () => {
+  const record = {
+    issues: [], orgs: [{ id: '20', name: 'A' }, { id: '21', name: 'B' }, { id: '22', name: 'C' }], reusedOrgs: [{ id: '4', name: 'D' }],
+    usage: { 20: 0, 21: 2, 22: 0 }, removedOrgs: ['20'],
+  };
+  assert.deepEqual(pendingOrgs(record).map((o) => o.id), ['22'], 'removed and used ones are not pending; reused ones never are');
+  assert.equal(keptNotAdminLine(10), 'Kept: 10 organizations — only a Jira administrator can delete organizations. They are no longer linked to this project.');
+  assert.equal(keptNotAdminLine(1), 'Kept: 1 organization — only a Jira administrator can delete organizations. They are no longer linked to this project.');
+});
+
+test('load counts come from the data and the statuses reached', () => {
+  const issues = data.issues.map((x, i) => `FAC-${300 + i}`);
+  const states = Object.fromEntries(statefulIssues(data).map((x) => [x.id, x.state]));
+  assert.deepEqual(loadCounts(data, { issues, states }), { requests: 30, open: 26, done: 4 });
+  // заявка, которую процесс не довёл до Done, считается открытой
+  assert.deepEqual(loadCounts(data, { issues, states: { ...states, 'MH-27': 'In Progress' } }), { requests: 30, open: 27, done: 3 });
 });

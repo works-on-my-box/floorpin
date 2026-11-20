@@ -10,6 +10,7 @@ export const jobKey = (jobId) => `job:${jobId}`;
 export const MAINTENANCE_TYPE = 'Report a maintenance issue';
 export const NO_SIMPLE_TYPE = 'This project has no simple request type';
 export const ALREADY_LOADED = 'Sample is already loaded';
+export const REMOVAL_UNFINISHED = 'Sample removal is not finished';
 export const ISSUE_BATCH = 10;
 
 const isObj = (o) => o !== null && typeof o === 'object' && !Array.isArray(o);
@@ -216,7 +217,6 @@ export const NOTES = {
   states: (i, n) => `Setting request status ${i} of ${n}`,
   removeRequests: (i, n) => `Removing requests ${i} of ${n}`,
   removeFloors: () => 'Removing sample floors',
-  removeOrgs: (i, n) => `Removing organizations ${i} of ${n}`,
 };
 
 // ——— Уборка организаций ———
@@ -235,6 +235,24 @@ export function orgRemoval(record, usage) {
 }
 
 export const keptLine = (o) => `Kept: ${o.name} — used by ${plural(o.used, 'other request', 'other requests')}`;
+
+// Организации удаляет нажавший (удалить организацию JSM может только администратор Jira, приложение — нет).
+// Нажавший не администратор — одна строка на все оставленные.
+export const keptNotAdminLine = (n) => `Kept: ${plural(n, 'organization', 'organizations')} — only a Jira administrator can delete organizations. They are no longer linked to this project.`;
+
+// Какие организации ещё ждут шага от имени пользователя: созданные примером, не занятые чужими заявками, не убранные.
+export function pendingOrgs(record) {
+  const done = new Set(record.removedOrgs || []);
+  return orgRemoval(record, record.usage).remove.filter((o) => !done.has(o.id));
+}
+
+// Что делает «Load sample building» по записи примера: загрузить, сказать «уже загружен» или «уборка не закончена».
+export function loadGate(record) {
+  if (!isObj(record)) return 'start';
+  if (record.state === 'loaded') return 'already';
+  if (record.state === 'removing') return 'unfinished';
+  return 'start'; // загрузка, оборванная сбоем, продолжается
+}
 
 // Заявки, которые занимают организацию: ключи из поиска минус заявки примера.
 export function otherRequests(keys, record) {
@@ -268,5 +286,13 @@ export function sampleSummary(record) {
     requests: (record.issues || []).filter(Boolean).length,
     floors: Object.keys(record.floorIds || {}).length,
     firstFloor: (record.floorIds || {})[Object.keys(record.floorIds || {})[0]] || null,
+    userStep: record.state === 'removing' && !!record.userStep,
   };
+}
+
+// Итог загрузки для строки «30 requests pinned where they are: 26 open, 4 already done.» — по данным и достигнутым статусам.
+export function loadCounts(data, record) {
+  const requests = (record.issues || []).filter(Boolean).length;
+  const done = data.issues.filter((x) => (record.states || {})[x.id] === 'done').length;
+  return { requests, open: requests - done, done };
 }

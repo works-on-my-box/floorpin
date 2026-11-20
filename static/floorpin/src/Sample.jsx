@@ -8,15 +8,42 @@ const active = (job) => !!job && (job.state === 'queued' || job.state === 'runni
 const seconds = (ms) => `${Math.max(1, Math.round((ms || 0) / 1000))} s`;
 
 // Состояние примера на странице: текущая работа, итог последней, запуск загрузки и уборки.
+// Уборка — два шага одного нажатия: очередь (заявки, этажи, вложения — от имени приложения), затем шаг от имени
+// нажавшего (организации примера: удалить их может только администратор Jira).
 export function useSample({ initialJob, onFinished }) {
   const [job, setJob] = useState(initialJob || null);
-  const [result, setResult] = useState(null); // {kind: 'done'|'failed'|'already'|'error', job?, message?}
+  const [result, setResult] = useState(null); // {kind: 'done'|'failed'|'already'|'unfinished'|'error', job?, message?}
   const [starting, setStarting] = useState(false);
   const finished = useRef(onFinished);
   finished.current = onFinished;
+  const clicked = useRef(0);
+
+  const end = useCallback((next, sample) => {
+    setJob(null);
+    console.info('[floorpin] sample', next.op, next.state, `${next.ms} ms`, JSON.stringify(next.phases || {}), next.refused ? JSON.stringify(next.refused) : '');
+    setResult({ kind: next.state === 'done' ? 'done' : 'failed', job: next });
+    finished.current(next, sample);
+  }, []);
+
+  // Шаг уборки от имени нажавшего; вызов укладывается в ≈20 с — если организаций больше, страница зовёт ещё раз.
+  const userStep = useCallback(async (from) => {
+    const base = { id: 'user-step', op: 'remove', state: 'running', note: 'Removing organizations', done: 9, total: 10, phases: (from && from.phases) || {} };
+    setJob(base);
+    try {
+      let r;
+      for (let i = 0; i < 20; i += 1) {
+        r = await call('finishSampleRemoval');
+        if (!r.more) break;
+        setJob({ ...base, note: `Removing organizations (${r.left} left)` });
+      }
+      end({ ...base, state: 'done', ms: Date.now() - (clicked.current || Date.now()), lines: r.lines || [], refused: r.refused || null }, null);
+    } catch (e) {
+      end({ ...base, state: 'failed', note: e.message, error: null }, null);
+    }
+  }, [end]);
 
   useEffect(() => {
-    if (!active(job)) return undefined;
+    if (!active(job) || job.id === 'user-step') return undefined;
     let live = true;
     const t = setTimeout(async () => {
       try {
@@ -24,31 +51,32 @@ export function useSample({ initialJob, onFinished }) {
         if (!live) return;
         const next = r.job || { ...job, state: 'failed', note: 'The job was lost. Try again.' };
         if (active(next)) { setJob(next); return; }
-        setJob(null);
-        console.info('[floorpin] sample', next.op, next.state, `${next.ms} ms`, JSON.stringify(next.phases || {}));
-        setResult({ kind: next.state === 'done' ? 'done' : 'failed', job: next });
-        finished.current(next, r.sample);
+        if (next.op === 'remove' && next.state === 'done' && next.userStep) { userStep(next); return; }
+        end(next, r.sample);
       } catch (e) {
         if (live) setJob({ ...job }); // сеть моргнула — спросить ещё раз
       }
     }, POLL_MS);
     return () => { live = false; clearTimeout(t); };
-  }, [job]);
+  }, [job, end, userStep]);
 
   const start = useCallback(async (name) => {
     setStarting(true);
     setResult(null);
+    clicked.current = Date.now();
     try {
       const r = await call(name);
       if (r.already) setResult({ kind: 'already', message: r.message });
+      else if (r.unfinished) setResult({ kind: 'unfinished', message: r.message });
       else if (r.none) setResult({ kind: 'error', message: r.message });
+      else if (r.userStep) userStep(null);
       else if (r.job) setJob(r.job);
     } catch (e) {
       setResult({ kind: 'error', message: e.message });
     } finally {
       setStarting(false);
     }
-  }, []);
+  }, [userStep]);
 
   return {
     job, result, starting, busy: starting || active(job),
@@ -60,7 +88,7 @@ export function useSample({ initialJob, onFinished }) {
 }
 
 // Полоса хода и итог — над планом.
-export function SampleStatus({ sample, canSample, onRemove }) {
+export function SampleStatus({ sample, canSample, onRemove, unfinished }) {
   const { job, result } = sample;
   if (active(job)) {
     const pct = job.total ? Math.min(100, Math.round((100 * job.done) / job.total)) : 0;
@@ -74,6 +102,14 @@ export function SampleStatus({ sample, canSample, onRemove }) {
         <div className="fp-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
           <div className="fp-progress-bar" style={{ width: `${pct}%` }} />
         </div>
+      </div>
+    );
+  }
+  if ((!result && unfinished) || (result && result.kind === 'unfinished')) {
+    return (
+      <div className="fp-banner" role="status">
+        <span><strong>Sample removal is not finished.</strong> Part of the sample is still in this project or on the site.</span>
+        {canSample && <button type="button" className="fp-btn fp-btn--small" onClick={sample.remove}>Finish removal</button>}
       </div>
     );
   }
@@ -94,7 +130,7 @@ export function SampleStatus({ sample, canSample, onRemove }) {
         <div className="fp-sample-head"><strong>{title}</strong>
           <button type="button" className="fp-btn fp-btn--subtle fp-btn--small fp-sample-close" onClick={sample.dismiss}>Dismiss</button>
         </div>
-        {j.op !== 'remove' && <p>Marrowby House: three floors with their tenants and contractors as organizations, and 30 requests pinned where they are.</p>}
+        {j.op !== 'remove' && <p>{loadedText(j.counts)}</p>}
         {(j.lines || []).map((l) => <p key={l} className="fp-subtle">{l}</p>)}
       </div>
     );
@@ -115,6 +151,14 @@ export function SampleStatus({ sample, canSample, onRemove }) {
       )}
     </div>
   );
+}
+
+// «…and 30 requests pinned where they are: 26 open, 4 already done.» — числа из итога работы.
+function loadedText(c) {
+  const head = 'Marrowby House: three floors with their tenants and contractors as organizations';
+  if (!c) return `${head}, and requests pinned where they are.`;
+  const tail = c.done ? `: ${c.open} open, ${c.done} already done.` : '.';
+  return `${head}, and ${c.requests} requests pinned where they are${tail}`;
 }
 
 // Карточка в пустом состоянии.

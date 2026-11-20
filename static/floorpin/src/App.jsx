@@ -90,7 +90,10 @@ export default function App({ ctx }) {
 
   const sampleLoaded = !!sampleInfo;
   const sampleBar = (
-    <SampleStatus sample={sample} canSample={canSample} onRemove={() => setConfirmRemove(true)} />
+    <SampleStatus
+      sample={sample} canSample={canSample} onRemove={() => setConfirmRemove(true)}
+      unfinished={!!sampleInfo && sampleInfo.state === 'removing'}
+    />
   );
   const removeDialog = (
     <RemoveSampleDialog
@@ -185,7 +188,7 @@ export default function App({ ctx }) {
           <EmptyPlanArt />
           <h2 className="fp-empty-title">Add your first floor</h2>
           <p className="fp-empty-text">Upload a floor plan and name the floor. Open requests in this project can then be pinned to the spot where the problem is.</p>
-          {canSample && !sample.busy && <SampleOffer sample={sample} />}
+          {canSample && !sample.busy && !(sampleInfo && sampleInfo.state === 'removing') && <SampleOffer sample={sample} />}
           {canEdit
             ? <div className="fp-empty-form"><AddFloorForm suggestedName="" onAdded={floorAdded} /></div>
             : <p className="fp-subtle">Someone who can edit requests in this project can add the first floor.</p>}

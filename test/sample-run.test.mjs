@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { env, startJob, runJob, currentJob } from '../src/sample-run.js';
-import { sampleKey, lockKey } from '../src/sample.js';
+import { env, startJob, runJob, currentJob, finishRemoval } from '../src/sample-run.js';
+import { sampleKey, lockKey, loadGate } from '../src/sample.js';
 import { buildingKey, PIN_KEY } from '../src/logic.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -50,6 +50,8 @@ function fakeJira() {
     nextAtt: 20000,
     log: [],
     failBulkOnce: 0,
+    userIsJiraAdmin: true,
+    orgDeleteAnswer: null, // подменить ответ на удаление организации от имени пользователя (например, 500)
   };
   const STATUS = { 'To Do': 'new', 'In Progress': 'indeterminate', Pending: 'indeterminate', Done: 'done' };
   const tr = (id, name, to, fields) => ({ id, name, to: { name: to, statusCategory: { key: STATUS[to] } }, fields: fields || {} });
@@ -66,7 +68,7 @@ function fakeJira() {
     headers: { get: () => 'application/json' },
   });
   const issueKey = () => `FAC-${s.nextIssue++}`;
-  function handle(method, url, body) {
+  function handle(method, url, body, as) {
     const [p, q = ''] = url.split('?');
     const m = (re) => re.exec(p);
     let r;
@@ -100,6 +102,9 @@ function fakeJira() {
     }
     if ((r = m(/^\/rest\/servicedeskapi\/organization\/(\d+)$/)) && method === 'DELETE') {
       if (body === undefined) return res(415, { message: "Content-Type 'null' is not supported." });
+      // как Jira: удалить организацию может только администратор Jira; приложение им не является
+      if (as === 'app' || !s.userIsJiraAdmin) return res(403, { errorMessage: "You'll need additional permission to delete organizations" });
+      if (s.orgDeleteAnswer) return res(s.orgDeleteAnswer, { errorMessage: 'boom' });
       if (!s.orgs.delete(r[1])) return res(404, {});
       s.linked.delete(r[1]);
       return res(204);
@@ -155,16 +160,16 @@ function fakeJira() {
     if ((r = m(/^\/rest\/api\/3\/attachment\/(\d+)$/)) && method === 'DELETE') return res(s.attachments.delete(r[1]) ? 204 : 404, {});
     throw new Error(`fake Jira: no route ${method} ${url}${q}`);
   }
-  const who = {
+  const as = (name) => ({
     async requestJira(route, opts = {}) {
       const url = route.value_;
       const method = opts.method || 'GET';
-      s.log.push(`${method} ${url.split('?')[0]}`);
+      s.log.push(`${name} ${method} ${url.split('?')[0]}`);
       const body = opts.body === undefined ? undefined : (Buffer.isBuffer(opts.body) ? opts.body : JSON.parse(opts.body));
-      return handle(method, url, body);
+      return handle(method, url, body, name);
     },
-  };
-  return { s, who };
+  });
+  return { s, who: as('app'), user: as('user') };
 }
 
 let world;
@@ -177,6 +182,7 @@ beforeEach(() => {
   runs = 0;
   clock = 1_800_000_000_000;
   env.app = () => world.who;
+  env.user = () => world.user;
   env.kvs = fakeKvs();
   env.queue = { push: async (ev) => { pushed.push(ev.body); return { jobId: 'q' }; } };
   env.readFile = (f, enc) => fs.readFileSync(path.join(ROOT, f), enc);
@@ -212,6 +218,7 @@ test('load: steps in order, three floors, ten organizations, 30 pinned requests,
   assert.equal(env.kvs.m.has(lockKey(P)), false, 'the lock is released');
   // порядок: проект → организации → планы → заявки → статусы
   const first = (re) => world.s.log.findIndex((l) => re.test(l));
+  assert.ok(world.s.log.every((l) => l.startsWith('app ')), 'loading is done by the app only');
   const order = [/servicedesk\/projectId/, /POST \/rest\/servicedeskapi\/organization$/, /attachments$/, /issue\/bulk$/, /transitions$/].map(first);
   assert.ok(order.every((x) => x >= 0) && order.every((x, i) => i === 0 || x > order[i - 1]), `order ${order}`);
   // организации: Tessmere Air уже была — переиспользована; остальные девять созданы и привязаны к сервис-деску
@@ -238,6 +245,7 @@ test('load: steps in order, three floors, ten organizations, 30 pinned requests,
   assert.equal(world.s.issues.get(rec.issues[1]).fields.status, 'Done', 'MH-02 is done');
   assert.equal(world.s.issues.get(rec.issues[6]).fields.status, 'In Progress', 'MH-07 is in progress');
   assert.deepEqual(job.lines, []);
+  assert.deepEqual(job.counts, { requests: 30, open: 26, done: 4 }, 'the page says: 30 requests, 26 open, 4 already done');
   assert.ok(['setup', 'orgs', 'floors', 'requests', 'states'].every((k) => k in job.phases));
 });
 
@@ -305,7 +313,13 @@ test('remove: back to the state before the sample; an organization used elsewher
   await drain();
   const job = await currentJob(P, jobId);
   assert.equal(job.state, 'done', JSON.stringify(job));
-  assert.deepEqual(job.lines, ['Kept: Tarnfield Plumbing & Heating — used by 1 other request']);
+  assert.equal(job.userStep, true, 'the queue part ends asking for the step of the person who pressed');
+  assert.equal(env.kvs.m.get(sampleKey(P)).state, 'removing');
+  assert.equal(world.s.orgs.size, 2 + 9, 'the queue deletes no organization');
+  const fin = await finishRemoval(P);
+  assert.equal(fin.done, true);
+  assert.deepEqual(fin.lines, ['Kept: Tarnfield Plumbing & Heating — used by 1 other request']);
+  assert.equal(fin.refused, null);
   const after = snapshot();
   assert.deepEqual(after.issues, before.issues);
   assert.deepEqual(after.attachments, before.attachments);
@@ -313,8 +327,78 @@ test('remove: back to the state before the sample; an organization used elsewher
   assert.deepEqual(after.linked, [...before.linked, tarn.id].sort());
   assert.deepEqual(after.building, before.building);
   assert.equal(env.kvs.m.has(sampleKey(P)), false, 'the sample record is erased');
-  // организации удалены с телом {}: без тела поддельная Jira, как настоящая, отвечает 415 — и работа бы упала
-  assert.equal(world.s.log.filter((l) => /^DELETE \/rest\/servicedeskapi\/organization\/\d+$/.test(l)).length, 8);
+  // организации удалены от имени пользователя и с телом {} (без тела поддельная Jira, как настоящая, отвечает 415);
+  // от имени приложения удаление организации не вызывается нигде
+  const orgDeletes = world.s.log.filter((l) => /DELETE \/rest\/servicedeskapi\/organization\/\d+$/.test(l));
+  assert.equal(orgDeletes.length, 8);
+  assert.ok(orgDeletes.every((l) => l.startsWith('user ')), orgDeletes.join(','));
+  // переиспользованная Tessmere Air (id 9) осталась на сайте и отвязана
+  assert.ok(world.s.orgs.has('9') && !world.s.linked.has('9'));
+});
+
+test('remove by someone who is not a Jira administrator: organizations unlinked and kept, one line, record erased', async () => {
+  const before = snapshot();
+  await load();
+  await startJob(P, 'remove');
+  await drain();
+  world.s.userIsJiraAdmin = false;
+  const fin = await finishRemoval(P);
+  assert.deepEqual(fin.lines, ['Kept: 9 organizations — only a Jira administrator can delete organizations. They are no longer linked to this project.']);
+  assert.equal(fin.refused.status, 403);
+  assert.match(fin.refused.body, /additional permission to delete organizations/);
+  assert.equal(world.s.log.filter((l) => /^user DELETE \/rest\/servicedeskapi\/organization\/\d+$/.test(l)).length, 1, 'no more tries after 403');
+  const after = snapshot();
+  assert.deepEqual(after.issues, before.issues);
+  assert.deepEqual(after.linked, before.linked, 'nothing of the sample stays linked to the service project');
+  assert.equal(after.orgs.length, before.orgs.length + 9);
+  assert.equal(env.kvs.m.has(sampleKey(P)), false);
+});
+
+test('page closed after the queue: removal waits, loading does not start, the next step finishes it', async () => {
+  await load();
+  await startJob(P, 'remove');
+  await drain();
+  const rec = env.kvs.m.get(sampleKey(P));
+  assert.equal(loadGate(rec), 'unfinished');
+  assert.equal(loadGate({ state: 'loaded' }), 'already');
+  assert.equal(loadGate(undefined), 'start');
+  assert.equal(loadGate({ state: 'loading' }), 'start', 'a load cut by a failure continues');
+  // даже если загрузка всё же попала в очередь — она ничего не создаёт
+  const issuesBefore = world.s.issues.size;
+  const { jobId } = await startJob(P, 'load');
+  await drain();
+  const j = await currentJob(P, jobId);
+  assert.equal(j.state, 'failed');
+  assert.equal(j.note, 'Sample removal is not finished.');
+  assert.equal(world.s.issues.size, issuesBefore);
+  // второй «Remove sample» сразу просит шаг пользователя, ничего не повторяя
+  const again = await startJob(P, 'remove');
+  await drain();
+  assert.equal((await currentJob(P, again.jobId)).userStep, true);
+  // шаг пользователя: сбой Jira — запись остаётся; повтор доводит до конца
+  world.s.orgDeleteAnswer = 500;
+  await assert.rejects(finishRemoval(P), /Jira answered 500/);
+  assert.equal(env.kvs.m.get(sampleKey(P)).state, 'removing');
+  world.s.orgDeleteAnswer = null;
+  const fin = await finishRemoval(P);
+  assert.equal(fin.done, true);
+  assert.equal(world.s.orgs.size, 2, 'only the organizations from before the sample are left');
+  assert.equal(env.kvs.m.has(sampleKey(P)), false);
+});
+
+test('the step of the person who pressed stays within one call and continues in the next', async () => {
+  await load();
+  await startJob(P, 'remove');
+  await drain();
+  const realUser = env.user;
+  env.user = () => { clock += 6000; return realUser(); }; // каждое удаление — 6 с
+  const first = await finishRemoval(P);
+  assert.equal(first.more, true);
+  assert.ok(first.left > 0 && first.left < 9, `left ${first.left}`);
+  let r = first;
+  for (let i = 0; i < 5 && r.more; i += 1) r = await finishRemoval(P);
+  assert.equal(r.done, true);
+  assert.equal(world.s.orgs.size, 2);
 });
 
 test('remove on a fresh project: the plans request and the building record the sample made go too', async () => {
@@ -328,5 +412,6 @@ test('remove on a fresh project: the plans request and the building record the s
   assert.deepEqual(env.kvs.m.get(buildingKey(P)).floors.map((f) => f.name), ['Level 2', 'Level 3', 'Level 4']);
   await startJob(P, 'remove');
   await drain();
+  await finishRemoval(P);
   assert.deepEqual(snapshot(), before);
 });
