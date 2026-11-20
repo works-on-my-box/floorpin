@@ -25,6 +25,7 @@ export function useSample({ initialJob, onFinished }) {
         const next = r.job || { ...job, state: 'failed', note: 'The job was lost. Try again.' };
         if (active(next)) { setJob(next); return; }
         setJob(null);
+        console.info('[floorpin] sample', next.op, next.state, `${next.ms} ms`, JSON.stringify(next.phases || {}));
         setResult({ kind: next.state === 'done' ? 'done' : 'failed', job: next });
         finished.current(next, r.sample);
       } catch (e) {
