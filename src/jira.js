@@ -2,6 +2,11 @@
 // asApp — только для служебной заявки с планами (создать, приложить картинку, отдать её байты).
 import api, { route } from '@forge/api';
 import { PIN_KEY, FORM_PIN_KEY, PLANS_SUMMARY, PAGE_SIZE, openIssuesJql } from './logic.js';
+import { KIND_KEY, JOB_KEY, CLOSED_MAX } from './hints.js';
+
+// Fields and properties of a request on the plan page: its pin, kind of work and job, and the text for trade words.
+const ROW_FIELDS = ['summary', 'status', 'description'];
+const ROW_PROPS = [PIN_KEY, FORM_PIN_KEY, KIND_KEY, JOB_KEY];
 
 // Ошибка с кодом для интерфейса и коротким ответом Jira для отладки (журнал Forge опаздывает).
 export class AppError extends Error {
@@ -47,9 +52,51 @@ export async function issuesByKeys(keys) {
   if (!keys.length) return [];
   const j = await call(api.asUser(), route`/rest/api/3/issue/bulkfetch`, {
     method: 'POST',
-    json: { issueIdsOrKeys: keys.slice(0, 100), fields: ['summary', 'status'], properties: [PIN_KEY, FORM_PIN_KEY] },
+    json: { issueIdsOrKeys: keys.slice(0, 100), fields: ROW_FIELDS, properties: ROW_PROPS },
   });
   return (j && j.issues) || [];
+}
+
+// Finished requests of the project, newest first, at most 300, with the same fields — as the person.
+// The search asks for ids only (one call for all 300), the requests come in parallel chunks of 100:
+// paging the search with fields and properties takes three calls one after another.
+export async function closedIssues(projectId, extraKeys = []) {
+  const id = Number(projectId);
+  if (!Number.isInteger(id) || id <= 0) throw new Error('bad project id');
+  const j = await call(api.asUser(), route`/rest/api/3/search/jql`, {
+    method: 'POST',
+    json: { jql: `project = ${id} AND statusCategory = Done ORDER BY created DESC`, maxResults: CLOSED_MAX, fields: ['id'] },
+  });
+  const ids = [...new Set([...((j && j.issues) || []).slice(0, CLOSED_MAX).map((i) => String(i.id)), ...extraKeys])];
+  const chunks = [];
+  for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
+  const pages = await Promise.all(chunks.map((c) => issuesByKeys(c)));
+  return pages.flat();
+}
+
+// Set the kind of work of a request — as the person (their Jira permissions apply).
+export async function putKind(issueKey, value) {
+  await call(api.asUser(), route`/rest/api/3/issue/${issueKey}/properties/${KIND_KEY}`, { method: 'PUT', json: value });
+}
+
+// Organizations of the service project of a Jira project: {id: name}; not a service project — {}.
+export async function deskOrgNames(projectId) {
+  let sd;
+  try {
+    sd = await call(api.asApp(), route`/rest/servicedeskapi/servicedesk/projectId:${projectId}`);
+  } catch (e) {
+    if (e.code === 'not-found') return { serviceDeskId: null, names: {} };
+    throw e;
+  }
+  const names = {};
+  for (let start = 0; start < 1000;) {
+    const page = await call(api.asApp(), route`/rest/servicedeskapi/servicedesk/${String(sd.id)}/organization?start=${start}&limit=50`);
+    const vals = (page && page.values) || [];
+    for (const o of vals) names[String(o.id)] = String(o.name || '');
+    if (!page || page.isLastPage !== false || !vals.length) break;
+    start += vals.length;
+  }
+  return { serviceDeskId: String(sd.id), names };
 }
 
 // Страница открытых заявок проекта от имени пользователя, с булавками.
@@ -59,8 +106,8 @@ export async function searchOpenIssues(projectId, nextPageToken) {
     json: {
       jql: openIssuesJql(projectId),
       maxResults: PAGE_SIZE,
-      fields: ['summary', 'status'],
-      properties: [PIN_KEY, FORM_PIN_KEY],
+      fields: ROW_FIELDS,
+      properties: ROW_PROPS,
       ...(nextPageToken ? { nextPageToken } : {}),
     },
   });

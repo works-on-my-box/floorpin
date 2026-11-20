@@ -320,6 +320,85 @@ html[data-color-mode="dark"] .fp-plan img { filter: brightness(0.92); }
 .fp-dialog-actions { margin-top: 24px; }
 @media (prefers-reduced-motion: reduce) { .fp-progress-bar { transition: none; } }
 
+/* Pins: the letter of the kind of work, a ring when the request is at a firm, the halo of a selected group,
+   hollow pins for the group's requests on other floors. Plans are light in both themes, so these colours are fixed. */
+:root {
+  --fp-pin-sent: #1F845A;
+  --fp-pin-halo: rgba(12, 102, 228, 0.24);
+  --fp-pin-ghost: #44546F;
+}
+.fp-pin-letter {
+  fill: var(--fp-pin-ring); text-anchor: middle; pointer-events: none;
+  font: 700 11px/1 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Ubuntu, sans-serif;
+}
+.fp-pin-ring { fill: none; stroke: var(--fp-pin-sent); stroke-width: 3; }
+.fp-pin-halo { fill: var(--fp-pin-halo); stroke: var(--fp-pin-progress); stroke-width: 1.5; }
+.fp-pin--hl .fp-pin-shape { transform: scale(1.12); }
+.fp-pin--hl.fp-pin--active .fp-pin-shape { transform: scale(1.22); }
+.fp-pin--ghost { pointer-events: none; }
+.fp-pin--ghost .fp-pin-body { fill: rgba(255, 255, 255, 0.8); stroke: var(--fp-pin-ghost); stroke-width: 1.5; stroke-dasharray: 3 2; }
+.fp-pin--ghost .fp-pin-letter, .fp-pin--ghost .fp-pin-dot { fill: var(--fp-pin-ghost); }
+.fp-legend-kinds { display: flex; flex-wrap: wrap; gap: 4px 10px; width: 100%; }
+.fp-legend-kind { display: inline-flex; align-items: center; gap: 4px; }
+.fp-letter {
+  display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--fp-pin-todo); color: #FFFFFF; font-size: 10px; line-height: 16px; font-weight: 700;
+}
+
+/* Filters by kind of work and by firm; the kind of work of a request */
+.fp-select--filter select { min-width: 140px; max-width: 200px; }
+.fp-select--small select { height: 24px; min-width: 120px; padding: 0 24px 0 6px; font-size: 12px; }
+.fp-select--small::after { top: 7px; right: 9px; }
+.fp-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 8px; }
+.fp-kind-name { font-size: 12px; color: var(--ds-text-subtle, #44546F); }
+.fp-tag {
+  padding: 0 4px; border-radius: var(--fp-radius); font-size: 11px; line-height: 16px;
+  background: var(--ds-background-neutral, #091E420F); color: var(--ds-text-subtle, #44546F);
+}
+
+/* Next to the plan: the card of the selected pin, suggestions, jobs — above the list of requests */
+.fp-side-block { margin: 0 -16px 16px; padding: 0 16px 16px; border-bottom: 1px solid var(--ds-border, #091E4224); }
+.fp-pin-card .fp-item-head { justify-content: flex-start; }
+.fp-card-close { margin-left: auto; width: 24px; padding: 0; font-size: 16px; }
+.fp-card-place { margin-bottom: 4px; font-size: 12px; line-height: 16px; }
+.fp-card-firm { margin: 8px 0 6px; }
+.fp-card-job { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.fp-note { margin: 6px 0; padding: 6px 8px; border-radius: var(--fp-radius); font-size: 12px; line-height: 16px; color: var(--ds-text, #172B4D); }
+.fp-note--warranty { background: var(--ds-background-warning, #FFF7D6); }
+.fp-note--repeat { background: var(--ds-background-discovery, #F3F0FF); }
+.fp-hint-list, .fp-job-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.fp-hint {
+  padding: 10px 12px; border: 1px solid var(--ds-border, #091E4224); border-radius: var(--fp-radius-card);
+  background: var(--ds-surface-raised, #FFFFFF);
+}
+.fp-hint--selected { border-color: var(--ds-border-selected, #0C66E4); box-shadow: inset 0 0 0 1px var(--ds-border-selected, #0C66E4); }
+.fp-hint-head {
+  display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; cursor: pointer;
+  color: var(--ds-text, #172B4D); font-weight: 600;
+}
+.fp-hint-head:hover .fp-hint-title { text-decoration: underline; }
+.fp-hint-head:focus-visible, .fp-job:focus-visible { outline: 2px solid var(--ds-border-focused, #388BFF); outline-offset: 2px; }
+.fp-hint-line { margin-top: 4px; }
+.fp-hint-basis, .fp-hint-left, .fp-hint-errors { margin: 8px 0 0; padding: 0; list-style: none; font-size: 12px; line-height: 16px; }
+.fp-hint-basis li, .fp-hint-left li, .fp-hint-errors li { padding: 2px 0; overflow-wrap: anywhere; }
+.fp-hint-left li { color: var(--ds-text-subtle, #44546F); }
+.fp-hint-errors { color: var(--ds-text-danger, #AE2E24); }
+.fp-hint-source { margin-top: 8px; font-size: 11px; line-height: 16px; color: var(--ds-text-subtlest, #626F86); }
+.fp-hint-nofirm { margin-top: 8px; font-size: 12px; line-height: 16px; color: var(--ds-text-subtle, #44546F); }
+.fp-hint-send { max-width: 100%; height: auto; min-height: 24px; margin-top: 8px; padding: 2px 8px; white-space: normal; text-align: left; }
+.fp-jobs-title { margin-top: 16px; }
+.fp-hints > .fp-jobs-title:first-child { margin-top: 0; }
+.fp-job {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; text-align: left; cursor: pointer;
+  border: 1px solid var(--ds-border, #091E4224); border-radius: var(--fp-radius);
+  background: var(--ds-surface, #FFFFFF); color: var(--ds-text, #172B4D);
+}
+.fp-job:hover { background: var(--ds-background-neutral-subtle-hovered, #091E420F); }
+.fp-job[aria-pressed="true"] { border-color: var(--ds-border-selected, #0C66E4); background: var(--ds-background-selected, #E9F2FF); }
+.fp-job-ring { flex: none; width: 12px; height: 12px; border: 3px solid var(--fp-pin-sent); border-radius: 50%; }
+.fp-confirm { margin-top: 8px; padding: 8px; border-radius: var(--fp-radius); background: var(--ds-background-neutral, #091E420F); }
+.fp-confirm-actions { display: flex; gap: 8px; margin-top: 8px; }
+
 /* Узкий экран */
 @media (max-width: 480px) {
   .fp-toolbar { gap: 8px; }

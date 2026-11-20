@@ -1,11 +1,13 @@
 // План этажа: картинка и слой SVG с булавками. Клик по булавке — заявка; перетаскивание — перенос;
 // в режиме «Place on plan» клик по плану ставит булавку.
+// A click on a pin selects it (its card opens next to the plan). A pin shows the letter of its kind of work, a ring
+// when it is at a firm; pins of a selected group are highlighted, and its pins on other floors are drawn hollow.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toFraction, isDrag, grabOffset, dragTo, STATUS_LABELS } from '../../../src/logic.js';
 
 const PIN_PATH = 'M0 0C-1.6-5.5-10-11-10-19A10 10 0 1 1 10-19C10-11 1.6-5.5 0 0Z';
 
-export default function PlanView({ src, floor, pins, canEdit, placing, onPlace, onMove, onOpen, onLoaded }) {
+export default function PlanView({ src, floor, pins, ghosts = [], selectedKey, canEdit, placing, onPlace, onMove, onSelect, onLoaded }) {
   const img = useRef(null);
   const [size, setSize] = useState(null);
   const [drag, setDrag] = useState(null); // {key, sx, sy, x, y, moved}
@@ -48,13 +50,13 @@ export default function PlanView({ src, floor, pins, canEdit, placing, onPlace, 
     const d = drag;
     setDrag(null);
     if (d.moved) onMove(row.key, d.x, d.y);
-    else onOpen(row.key);
+    else onSelect(row.key);
     e.stopPropagation();
   }
 
   function click(e, row) {
     // без права менять pointerdown не ведёт перетаскивание — клик открывает заявку
-    if (!canEdit && !placing) { e.stopPropagation(); onOpen(row.key); }
+    if (!canEdit && !placing) { e.stopPropagation(); onSelect(row.key); }
   }
 
   function planClick(e) {
@@ -77,25 +79,33 @@ export default function PlanView({ src, floor, pins, canEdit, placing, onPlace, 
       />
       {size && (
         <svg className="fp-pins" width={size.w} height={size.h} role="group" aria-label={`Requests on ${floor.name}`}>
+          {ghosts.map((g) => (
+            <g key={`ghost-${g.key}`} className="fp-pin fp-pin--ghost" data-ghost={g.key}
+              transform={`translate(${(g.x * size.w).toFixed(1)} ${(g.y * size.h).toFixed(1)})`} aria-hidden="true">
+              <path className="fp-pin-body" d={PIN_PATH} />
+              {g.letter ? <text className="fp-pin-letter" x="0" y="-15">{g.letter}</text> : <circle className="fp-pin-dot" cx="0" cy="-19" r="3.6" />}
+            </g>
+          ))}
           {shown.map((r) => {
             const px = r.pin.x * size.w;
             const py = r.pin.y * size.h;
-            const active = tipKey === r.key;
+            const active = tipKey === r.key || selectedKey === r.key;
+            const mark = r.mark || {};
             return (
               <g
                 key={r.key}
-                className={`fp-pin fp-pin--${r.status.group}${active ? ' fp-pin--active' : ''}${canEdit ? ' fp-pin--movable' : ''}`}
+                className={`fp-pin fp-pin--${r.status.group}${active ? ' fp-pin--active' : ''}${canEdit ? ' fp-pin--movable' : ''}${mark.hl ? ' fp-pin--hl' : ''}${mark.ring ? ' fp-pin--sent' : ''}`}
                 transform={`translate(${px.toFixed(1)} ${py.toFixed(1)})`}
                 tabIndex={placing ? -1 : 0}
                 role="button"
-                aria-label={`${r.key}: ${r.summary}. ${r.status.name}. Open request`}
+                aria-label={`${r.key}: ${r.summary}. ${r.status.name}.${mark.kindLabel ? ` ${mark.kindLabel}.` : ''}${mark.ring ? ' At a firm.' : ''} Show details`}
                 data-key={r.key}
                 onPointerDown={(e) => down(e, r)}
                 onPointerMove={move}
                 onPointerUp={(e) => up(e, r)}
                 onPointerCancel={() => setDrag(null)}
                 onClick={(e) => click(e, r)}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(r.key); } }}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(r.key); } }}
                 onMouseEnter={() => setHoverKey(r.key)}
                 onMouseLeave={() => setHoverKey((k) => (k === r.key ? null : k))}
                 onFocus={() => setFocusKey(r.key)}
@@ -103,8 +113,10 @@ export default function PlanView({ src, floor, pins, canEdit, placing, onPlace, 
               >
                 <circle className="fp-pin-hit" cx="0" cy="-17" r="16" />
                 <g className="fp-pin-shape">
+                  {mark.hl && <circle className="fp-pin-halo" cx="0" cy="-19" r="17" />}
+                  {mark.ring && <circle className="fp-pin-ring" cx="0" cy="-19" r="13.5" />}
                   <path className="fp-pin-body" d={PIN_PATH} />
-                  <circle className="fp-pin-dot" cx="0" cy="-19" r="3.6" />
+                  {mark.letter ? <text className="fp-pin-letter" x="0" y="-15">{mark.letter}</text> : <circle className="fp-pin-dot" cx="0" cy="-19" r="3.6" />}
                 </g>
               </g>
             );

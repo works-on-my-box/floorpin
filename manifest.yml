@@ -51,6 +51,7 @@ permissions:
     - write:jira-work
     - storage:app
     - read:servicedesk-request
+    - write:servicedesk-request
     - manage:servicedesk-customer
 app:
   package:

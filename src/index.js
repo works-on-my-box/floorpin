@@ -5,13 +5,16 @@ import Resolver from '@forge/resolver';
 import { NeedsAuthenticationError } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import {
-  buildingKey, normalizeBuilding, floorInputError, withFloor, toIssueRow, makePin, readPin, ISSUE_KEY_RE,
+  buildingKey, normalizeBuilding, floorInputError, withFloor, makePin, readPin, ISSUE_KEY_RE,
   pinOf, nearestLabel, migrationStep, portalFloors,
 } from './logic';
 import {
   AppError, myProjectPermissions, searchOpenIssues, issueInProject, putPin, createPlansIssue, attachPlan, planBytes,
-  portalProjectForUser, requestForUser, issuePinState, putPinAsApp, isServiceProject, issuesByKeys,
+  portalProjectForUser, requestForUser, issuePinState, putPinAsApp, isServiceProject, issuesByKeys, closedIssues, putKind,
+  deskOrgNames,
 } from './jira';
+import { toPlanRow, KINDS, makeKind } from './hints';
+import { sendJob } from './jobs';
 import { sampleKey, sampleSummary, mergeRows, ALREADY_LOADED, REMOVAL_UNFINISHED, loadGate } from './sample';
 import { startJob, currentJob, runJob, finishRemoval } from './sample-run';
 
@@ -122,10 +125,53 @@ define('listIssues', async (req) => {
     loadBuilding(projectId), searchOpenIssues(projectId, token), token ? null : kvs.get(sampleKey(projectId)),
   ]);
   const sampleKeys = ((record && record.issues) || []).filter(Boolean);
-  const byKey = sampleKeys.length ? (await issuesByKeys(sampleKeys)).map(toIssueRow).filter((r) => r.status.group !== 'done') : [];
-  const found = (page.issues || []).map(toIssueRow);
+  const byKey = sampleKeys.length ? (await issuesByKeys(sampleKeys)).map(toPlanRow).filter((r) => r.status.group !== 'done') : [];
+  const found = (page.issues || []).map(toPlanRow);
   const issues = mergeRows(found, byKey).filter((r) => r.key !== building.plansIssue);
   return { issues, nextPageToken: page.isLast === false && page.nextPageToken ? page.nextPageToken : null };
+});
+
+// Finished requests with a pin (newest 300 and the sample's by key) — for possible repeats; the page asks after
+// the plan is shown and does not wait for them.
+define('listClosed', async (req) => {
+  const projectId = projectOf(req);
+  const [building, record] = await Promise.all([loadBuilding(projectId), kvs.get(sampleKey(projectId))]);
+  const sampleKeys = ((record && record.issues) || []).filter(Boolean);
+  const rows = (await closedIssues(projectId, sampleKeys)).map(toPlanRow)
+    .filter((r) => r.status.group === 'done' && r.pin && r.key !== building.plansIssue);
+  return { issues: rows.map(({ key, summary, status, pin, kind, job, words }) => ({ key, summary, status, pin, kind, job, words })) };
+});
+
+// Firms: the organizations of the service project by id, as the app (names for the trade table and the jobs).
+define('listFirms', async (req) => {
+  const projectId = projectOf(req);
+  await requireAccess(projectId, false);
+  const { names } = await deskOrgNames(projectId);
+  return { orgs: names };
+});
+
+// The kind of work of a request, set by the person (floorpin.kind, by: user).
+define('setKind', async (req) => {
+  const projectId = projectOf(req);
+  const { issueKey, kind } = req.payload || {};
+  if (typeof issueKey !== 'string' || !ISSUE_KEY_RE.test(issueKey)) throw new AppError('bad-input', 'Unknown request.');
+  if (!KINDS.includes(kind)) throw new AppError('bad-input', 'Unknown kind of work.');
+  await requireAccess(projectId, true);
+  const building = await loadBuilding(projectId);
+  if (issueKey === building.plansIssue || !(await issueInProject(issueKey, projectId))) {
+    throw new AppError('not-found', `${issueKey} is not a request of this project you can see.`);
+  }
+  const value = makeKind(kind, new Date().toISOString());
+  await putKind(issueKey, value);
+  return { issueKey, kind: value };
+});
+
+// One job per cause: send requests (at most 10) to a firm of the trade table.
+define('sendJob', async (req) => {
+  const projectId = projectOf(req);
+  await requireAccess(projectId, true);
+  const [building, firms] = await Promise.all([loadBuilding(projectId), deskOrgNames(projectId)]);
+  return sendJob(projectId, req.payload, building, firms.names);
 });
 
 // ——— Пример здания «Marrowby House» ———

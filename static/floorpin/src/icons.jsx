@@ -14,8 +14,10 @@ export const ImageIcon = () => (
   </svg>
 );
 
+// tone: todo | progress | sent (a ring: at a firm) | ghost (hollow: the same spot on another floor)
 export const PinGlyph = ({ tone }) => (
-  <svg width="12" height="16" viewBox="-11 -30 22 31" aria-hidden="true" className={`fp-pin-glyph fp-pin--${tone}`}>
+  <svg width="14" height="16" viewBox="-15 -34 30 35" aria-hidden="true" className={`fp-pin-glyph fp-pin--${tone === 'sent' ? 'todo fp-pin--sent' : tone}`}>
+    {tone === 'sent' && <circle className="fp-pin-ring" cx="0" cy="-19" r="13.5" />}
     <path className="fp-pin-body" d="M0 0C-1.6-5.5-10-11-10-19A10 10 0 1 1 10-19C10-11 1.6-5.5 0 0Z" />
     <circle className="fp-pin-dot" cx="0" cy="-19" r="3.6" />
   </svg>

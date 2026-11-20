@@ -5,7 +5,11 @@ import PlanView from './PlanView.jsx';
 import AddFloorForm from './AddFloorForm.jsx';
 import { EmptyPlanArt, PinGlyph, PlusIcon } from './icons.jsx';
 import { useSample, SampleStatus, SampleOffer, PageMenu, RemoveSampleDialog } from './Sample.jsx';
+import { HintsPanel, PinCard, KindSelect, KindLegend } from './Hints.jsx';
 import { splitByPin, filterPins, countByStatus, replacePin, makePin, STATUS_LABELS } from '../../../src/logic.js';
+import {
+  KINDS, KIND_LABELS, KIND_LETTERS, effectiveKind, groupHints, jobsList, repeatsOf, warrantyNote,
+} from '../../../src/hints.js';
 
 const MAX_PAGES = 20; // до 2000 открытых заявок
 const STATUS_FILTERS = [['all', 'All open'], ['todo', STATUS_LABELS.todo], ['progress', STATUS_LABELS.progress]];
@@ -16,6 +20,17 @@ const remembered = {
 };
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// Today in the person's own time zone, for the warranty end date.
+function localDate() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+const kindOf = (r) => effectiveKind(r).kind;
+const matchesKind = (r, filter) => filter === 'all' || (filter === 'none' ? !kindOf(r) : kindOf(r) === filter);
+const matchesFirm = (r, filter) => filter === 'all' || (r.job && r.job.orgId === filter);
+const replaceRow = (rows, key, patch) => rows.map((r) => (r.key === key ? { ...r, ...patch } : r));
 
 export default function App({ ctx }) {
   const projectId = ctx.extension.project.id;
@@ -37,6 +52,17 @@ export default function App({ ctx }) {
   const [planTry, setPlanTry] = useState(0);
   const planStart = useRef(0);
   const planCard = useRef(null);
+  const [closed, setClosed] = useState({ rows: [], ms: null });
+  const [orgs, setOrgs] = useState(null); // organizations of the service project {id: name}; null — not read yet
+  const [kindFilter, setKindFilter] = useState('all');
+  const [firmFilter, setFirmFilter] = useState('all');
+  const [selected, setSelected] = useState(null); // 'group:<anchor>' or 'job:<lead>:<orgId>'
+  const [cardKey, setCardKey] = useState(null);
+  const [sending, setSending] = useState(null);
+  const [failures, setFailures] = useState({});
+  const closedAsked = useRef(false);
+  const cardRef = useRef(null);
+  const today = useMemo(localDate, []);
 
   const loadIssues = useCallback(async () => {
     setIssues({ state: 'loading', more: false, error: '' });
@@ -66,9 +92,19 @@ export default function App({ ctx }) {
     },
   });
 
+  const loadFirms = useCallback(() => {
+    const t0 = performance.now();
+    call('listFirms')
+      .then((r) => { setOrgs(r.orgs || {}); document.body.dataset.firmsMs = String(Math.round(performance.now() - t0)); })
+      .catch((e) => { console.warn('[floorpin] firms', e); setOrgs({}); });
+  }, []);
+
   const load = useCallback(async (quiet) => {
     if (!quiet) setPhase('loading');
+    closedAsked.current = false;
+    setClosed({ rows: [], ms: null });
     loadIssues();
+    loadFirms();
     try {
       const r = await call('getBuilding');
       setBuilding(r.building);
@@ -84,7 +120,7 @@ export default function App({ ctx }) {
       setLoadError(e.message);
       setPhase('error');
     }
-  }, [floorMemo, loadIssues]);
+  }, [floorMemo, loadIssues, loadFirms]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -116,23 +152,113 @@ export default function App({ ctx }) {
     return () => { live = false; };
   }, [floor && floor.id, floor && floor.plan.attachmentId, planTry]);
 
+  // Finished requests are read once the plan is on screen; the plan and the list do not wait for them.
+  useEffect(() => {
+    if (plan.ms === null || closedAsked.current) return;
+    closedAsked.current = true;
+    const t0 = performance.now();
+    call('listClosed')
+      .then((r) => setClosed({ rows: r.issues || [], ms: Math.round(performance.now() - t0), serverMs: r.ms }))
+      .catch((e) => { console.warn('[floorpin] closed requests', e); setClosed({ rows: [], ms: -1 }); });
+  }, [plan.ms]);
+
   // на узком экране список под планом — при «Place on plan» план прокручивается в окно
   useEffect(() => {
     if (placing && planCard.current) planCard.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [placing]);
 
   useEffect(() => {
-    if (!placing) return undefined;
-    const esc = (e) => { if (e.key === 'Escape') setPlacing(null); };
+    if (!placing && !cardKey) return undefined;
+    const esc = (e) => { if (e.key === 'Escape') { if (placing) setPlacing(null); else setCardKey(null); } };
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
-  }, [placing]);
+  }, [placing, cardKey]);
+
+  // on a narrow screen the card is under the plan — bring it into view
+  useEffect(() => {
+    if (cardKey && cardRef.current) cardRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [cardKey]);
+
+  const hints = useMemo(() => (building ? groupHints(rows, building, orgs || {}) : []), [rows, building, orgs]);
+  const jobs = useMemo(() => jobsList(rows, orgs || {}), [rows, orgs]);
+  const repeats = useMemo(() => (building ? repeatsOf(rows, closed.rows, building) : {}), [rows, closed.rows, building]);
+  const selection = useMemo(() => {
+    if (!selected) return null;
+    if (selected.startsWith('job:')) {
+      const j = jobs.find((x) => `job:${x.id}` === selected);
+      return j ? { keys: j.keys } : null;
+    }
+    const h = hints.find((x) => x.id === selected);
+    return h ? { keys: h.keys } : null;
+  }, [selected, hints, jobs]);
+  const selKeys = useMemo(() => new Set(selection ? selection.keys : []), [selection]);
+  const firmOptions = useMemo(() => {
+    const seen = new Map();
+    for (const t of (building && building.trades) || []) if (t && t.orgId && orgs && orgs[t.orgId]) seen.set(String(t.orgId), orgs[t.orgId]);
+    for (const j of jobs) if (!seen.has(j.orgId)) seen.set(j.orgId, j.firm);
+    return [...seen].map(([orgId, name]) => ({ orgId, name }));
+  }, [building, orgs, jobs]);
 
   const { pinned, unpinned } = useMemo(() => splitByPin(rows, floors), [rows, floors]);
-  const onFloor = useMemo(() => (floor ? filterPins(pinned, { floorId: floor.id, status: 'all' }) : []), [pinned, floor]);
+  const onFloor = useMemo(() => (floor ? filterPins(pinned, { floorId: floor.id, status: 'all' }) : [])
+    .filter((r) => matchesKind(r, kindFilter) && matchesFirm(r, firmFilter)), [pinned, floor, kindFilter, firmFilter]);
   const counts = countByStatus(onFloor);
-  const shownPins = status === 'all' ? onFloor : onFloor.filter((r) => r.status.group === status);
-  const shownUnpinned = status === 'all' ? unpinned : unpinned.filter((r) => r.status.group === status);
+  const shownPins = (status === 'all' ? onFloor : onFloor.filter((r) => r.status.group === status)).map((r) => {
+    const k = kindOf(r);
+    return { ...r, mark: { letter: KIND_LETTERS[k] || null, kindLabel: k ? KIND_LABELS[k] : null, ring: !!r.job, hl: selKeys.has(r.key) } };
+  });
+  const ghosts = floor ? pinned.filter((r) => selKeys.has(r.key) && r.pin.floor !== floor.id)
+    .map((r) => ({ key: r.key, x: r.pin.x, y: r.pin.y, letter: KIND_LETTERS[kindOf(r)] || null })) : [];
+  const shownUnpinned = (status === 'all' ? unpinned : unpinned.filter((r) => r.status.group === status))
+    .filter((r) => matchesKind(r, kindFilter) && matchesFirm(r, firmFilter));
+  const cardRow = cardKey ? rows.find((r) => r.key === cardKey && r.pin) || null : null;
+  const floorCount = (id) => (selection ? pinned.filter((r) => selKeys.has(r.key) && r.pin.floor === id).length : 0);
+
+  function selectHint(id) {
+    if (selected === id) { setSelected(null); return; }
+    setSelected(id);
+    const keys = id.startsWith('job:') ? ((jobs.find((x) => `job:${x.id}` === id) || {}).keys || []) : ((hints.find((x) => x.id === id) || {}).keys || []);
+    const mine = pinned.filter((r) => keys.includes(r.key));
+    if (floor && mine.length && !mine.some((r) => r.pin.floor === floor.id)) chooseFloor(mine[0].pin.floor);
+  }
+
+  function setKind(key, kind) {
+    const before = rows.find((r) => r.key === key);
+    setRows((rs) => replaceRow(rs, key, { kind: { v: 1, kind, by: 'user', at: null } }));
+    call('setKind', { issueKey: key, kind })
+      .then((r) => setRows((rs) => replaceRow(rs, key, { kind: r.kind })))
+      .catch((e) => {
+        setRows((rs) => replaceRow(rs, key, { kind: before ? before.kind : null }));
+        flag('error', `The kind of work of ${key} was not saved`, e.message);
+      });
+  }
+
+  async function sendJob({ keys, firm, repeatOf, hintId }) {
+    setSending(hintId);
+    setFailures((f) => ({ ...f, [hintId]: [] }));
+    try {
+      const r = await call('sendJob', { issueKeys: keys, orgId: firm.orgId, ...(repeatOf ? { repeatOf } : {}) });
+      const ok = r.results.filter((x) => x.ok && x.job);
+      const bad = r.results.filter((x) => !x.ok);
+      setRows((rs) => rs.map((row) => {
+        const hit = ok.find((x) => x.key === row.key);
+        return hit ? { ...row, job: hit.job } : row;
+      }));
+      if (ok.length) {
+        setSelected(`job:${r.lead}:${firm.orgId}`);
+        flag('success', `Job sent to ${firm.name} · ${plural(ok.length, 'request', 'requests')}`);
+      }
+      if (bad.length) {
+        setFailures((f) => ({ ...f, [hintId]: bad }));
+        flag('error', `${plural(bad.length, 'request was', 'requests were')} not sent`, bad.map((x) => x.error).join(' '));
+      }
+    } catch (e) {
+      setFailures((f) => ({ ...f, [hintId]: [{ key: 'all', error: e.message }] }));
+      flag('error', 'The job was not sent', e.message);
+    } finally {
+      setSending(null);
+    }
+  }
 
   function chooseFloor(id) {
     setFloorId(id);
@@ -204,13 +330,16 @@ export default function App({ ctx }) {
       : status === 'all' ? `No open requests on ${floor.name}` : `No requests ${STATUS_LABELS[status].toLowerCase()} on ${floor.name}`;
 
   return (
-    <div className="fp-app" data-plan-ms={plan.ms ?? ''}>
+    <div className="fp-app" data-plan-ms={plan.ms ?? ''} data-closed-ms={closed.ms ?? ''} data-closed-server-ms={closed.serverMs ?? ''} data-hints={hints.length}>
       <div className="fp-toolbar">
         <div className="fp-filters">
           <label className="fp-select">
             <span className="fp-visually-hidden">Floor</span>
             <select value={floorId || ''} onChange={(e) => chooseFloor(e.target.value)}>
-              {floors.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+              {floors.map((f) => {
+                const n = floorCount(f.id);
+                return <option key={f.id} value={f.id}>{n ? `${f.name} · ${n}` : f.name}</option>;
+              })}
             </select>
           </label>
           <div className="fp-segmented" role="group" aria-label="Status">
@@ -220,7 +349,23 @@ export default function App({ ctx }) {
               </button>
             ))}
           </div>
-          {/* здесь встанут фильтры «вид работ» и «подрядчик» */}
+          <label className="fp-select fp-select--filter">
+            <span className="fp-visually-hidden">Kind of work</span>
+            <select value={kindFilter} onChange={(e) => setKindFilter(e.target.value)}>
+              <option value="all">All kinds of work</option>
+              {KINDS.map((k) => <option key={k} value={k}>{KIND_LETTERS[k] ? `${KIND_LETTERS[k]} · ${KIND_LABELS[k]}` : KIND_LABELS[k]}</option>)}
+              <option value="none">Kind not set</option>
+            </select>
+          </label>
+          {firmOptions.length > 0 && (
+            <label className="fp-select fp-select--filter">
+              <span className="fp-visually-hidden">Firm</span>
+              <select value={firmFilter} onChange={(e) => setFirmFilter(e.target.value)}>
+                <option value="all">All firms</option>
+                {firmOptions.map((f) => <option key={f.orgId} value={f.orgId}>{`At ${f.name}`}</option>)}
+              </select>
+            </label>
+          )}
         </div>
         <div className="fp-actions">
           {canEdit && (
@@ -243,10 +388,10 @@ export default function App({ ctx }) {
         <section ref={planCard} className="fp-plan-card" aria-label={`Floor plan: ${floor.name}`}>
           {plan.src ? (
             <PlanView
-              src={plan.src} floor={floor} pins={shownPins} canEdit={canEdit} placing={placing}
+              src={plan.src} floor={floor} pins={shownPins} ghosts={ghosts} selectedKey={cardKey} canEdit={canEdit} placing={placing}
               onPlace={(x, y) => { const key = placing; setPlacing(null); savePin(key, x, y, true); }}
               onMove={(key, x, y) => savePin(key, x, y, false)}
-              onOpen={openIssue}
+              onSelect={(key) => setCardKey((k) => (k === key ? null : key))}
               onLoaded={() => setPlan((p) => (p.ms === null ? { ...p, ms: Math.round(performance.now() - planStart.current) } : p))}
             />
           ) : plan.error ? (
@@ -260,11 +405,28 @@ export default function App({ ctx }) {
           <div className="fp-legend">
             <span className="fp-legend-item"><PinGlyph tone="todo" />To do</span>
             <span className="fp-legend-item"><PinGlyph tone="progress" />In progress</span>
+            <span className="fp-legend-item"><PinGlyph tone="sent" />At a firm</span>
+            {ghosts.length > 0 && <span className="fp-legend-item"><PinGlyph tone="ghost" />Same spot on another floor</span>}
             <span className="fp-legend-note">{legendNote}</span>
+            <KindLegend />
           </div>
         </section>
 
-        <aside className="fp-side" aria-labelledby="fp-unpinned-title">
+        <aside className="fp-side" aria-label="Requests">
+          {cardRow && (
+            <div ref={cardRef} className="fp-side-block">
+              <PinCard
+                key={cardRow.key} row={cardRow} floorName={(floors.find((f) => f.id === cardRow.pin.floor) || {}).name || ''}
+                building={building} orgs={orgs} repeat={repeats[cardRow.key] || null} today={today} canEdit={canEdit}
+                onKind={setKind} onSend={sendJob} onOpen={openIssue} onClose={() => setCardKey(null)}
+                sending={sending === `card:${cardRow.key}`} failures={failures[`card:${cardRow.key}`]}
+              />
+            </div>
+          )}
+          <HintsPanel
+            hints={hints} jobs={jobs} selected={selected} firmsReady={orgs !== null} canEdit={canEdit}
+            onSelect={selectHint} onSend={sendJob} sending={sending} failures={failures}
+          />
           <h2 id="fp-unpinned-title" className="fp-side-title">
             Without a pin
             {issues.state !== 'loading' && <span className="fp-badge">{shownUnpinned.length}</span>}
@@ -288,6 +450,8 @@ export default function App({ ctx }) {
                     <span className={`fp-lozenge fp-lozenge--${r.status.group}`}>{r.status.name || STATUS_LABELS[r.status.group]}</span>
                   </div>
                   <div className="fp-item-summary">{r.summary}</div>
+                  <KindSelect row={r} canEdit={canEdit} onKind={setKind} id={`fp-kind-${r.key}`} />
+                  {kindOf(r) && warrantyNote(kindOf(r), building, today) && <p className="fp-note fp-note--warranty">{warrantyNote(kindOf(r), building, today)}</p>}
                   {canEdit && (
                     <button
                       type="button" className="fp-btn fp-btn--small fp-item-action" aria-pressed={placing === r.key}
