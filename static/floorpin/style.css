@@ -343,6 +343,8 @@ body.fp-portal { padding: 2px 2px 6px; }
   border: 1px solid var(--ds-border, #091E4224); border-radius: var(--fp-radius-card);
   background: var(--ds-surface, #FFFFFF); overflow: hidden;
 }
+/* On a wide request form the plan stays at most 720 px wide, left-aligned with the floor list, so Send is closer to it */
+.fp-portal-create .fp-portal-card { max-width: 720px; }
 .fp-plan--portal img { border-radius: 0; }
 .fp-plan--tap, .fp-plan--tap img { cursor: crosshair; touch-action: manipulation; }
 .fp-pin--mine { pointer-events: none; cursor: inherit; filter: drop-shadow(0 1px 1.5px rgba(9, 30, 66, 0.45)); }
