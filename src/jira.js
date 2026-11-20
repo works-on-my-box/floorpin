@@ -71,7 +71,8 @@ export async function closedIssues(projectId, extraKeys = []) {
   const chunks = [];
   for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
   const pages = await Promise.all(chunks.map((c) => issuesByKeys(c)));
-  return pages.flat();
+  const seen = new Set(); // a sample request can come both by id and by key
+  return pages.flat().filter((i) => i && !seen.has(i.key) && seen.add(i.key));
 }
 
 // Set the kind of work of a request — as the person (their Jira permissions apply).
