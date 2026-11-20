@@ -290,7 +290,7 @@ html[data-color-mode="dark"] .fp-plan img { filter: brightness(0.92); }
 }
 
 /* Портал JSM: панель формы создания заявки (до ≈1000 px, на телефоне 326 px) и блок в заявке (680 px) */
-body.fp-portal { padding: 2px 2px 6px; background: transparent; }
+body.fp-portal { padding: 2px 2px 6px; }
 .fp-portal-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 24px; }
 .fp-portal-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-bottom: 8px; }
 .fp-optional { font-weight: 400; color: var(--ds-text-subtlest, #626F86); }
