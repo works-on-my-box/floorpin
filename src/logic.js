@@ -2,6 +2,11 @@
 // Используется и сервером (src/index.js), и интерфейсом (static/floorpin/src) — без обращений к сети и платформе.
 
 export const PIN_KEY = 'floorpin.pin';
+// Панель формы портала (portalRequestCreatePropertyPanel) сохраняет данные view.submit в свойство заявки
+// с ключом — UUID из app.id манифеста, в обёртке {fields:[{key, value}], isValid}.
+export const FORM_PIN_KEY = '8271e83f-7a5d-4796-9951-f3f2ad5c1500';
+export const FORM_PIN_FIELD = 'pin';
+export const NEAR_MAX = 80;
 export const PLANS_SUMMARY = 'Floorpin: floor plans (do not close)';
 export const MAX_PLAN_SIDE = 2000;
 // Запрос из интерфейса в функцию Forge — не больше 500 КБ; base64 раздувает байты на треть, плюс поля запроса.
@@ -86,13 +91,76 @@ export const dragTo = (pointer, off) => ({ x: round3(clamp01(pointer.x + off.dx)
 
 export const makePin = (floor, x, y) => ({ v: 1, floor, x: round3(clamp01(x)), y: round3(clamp01(y)) });
 
-// Свойство floorpin.pin заявки: {v:1, floor, x, y}; всё, что не по форме, — null.
+// Свойство floorpin.pin заявки: {v:1, floor, x, y, near?}; всё, что не по форме, — null.
 export function readPin(value) {
   if (!isObj(value) || value.v !== 1) return null;
   if (typeof value.floor !== 'string' || !value.floor || value.floor.length > 40) return null;
   if (!finite(value.x) || !finite(value.y) || value.x < 0 || value.x > 1 || value.y < 0 || value.y > 1) return null;
-  return { v: 1, floor: value.floor, x: value.x, y: value.y };
+  const pin = { v: 1, floor: value.floor, x: value.x, y: value.y };
+  if (typeof value.near === 'string' && value.near && value.near.length <= NEAR_MAX) pin.near = value.near;
+  return pin;
 }
+
+// Что панель формы отдаёт в view.submit: булавка или ничего; isValid — всегда true (булавка необязательна).
+export const formSubmission = (pin) => ({
+  fields: pin ? [{ key: FORM_PIN_FIELD, value: { v: 1, floor: pin.floor, x: pin.x, y: pin.y } }] : [],
+  isValid: true,
+});
+
+// Свойство формы портала → {v:1, floor, x, y} или null (обёртки нет, булавки в ней нет или она не по форме).
+export function readFormPin(value) {
+  if (!isObj(value) || !Array.isArray(value.fields)) return null;
+  const f = value.fields.find((x) => isObj(x) && x.key === FORM_PIN_FIELD);
+  if (!f) return null;
+  const pin = readPin(f.value);
+  return pin && { v: 1, floor: pin.floor, x: pin.x, y: pin.y };
+}
+
+// Булавка заявки по её свойствам: floorpin.pin, а пока перенос не случился — булавка формы портала.
+export function pinOf(properties) {
+  const p = properties || {};
+  return readPin(p[PIN_KEY]) || readFormPin(p[FORM_PIN_KEY]);
+}
+
+// Ближайшая подпись помещения к точке; расстояние — в пикселях картинки (доли x и y не равны по длине).
+export function nearestLabel(labels, x, y, w = 1, h = 1) {
+  let best = null;
+  let bestD = Infinity;
+  for (const l of labels || []) {
+    if (!isObj(l) || typeof l.text !== 'string' || !l.text.trim() || !finite(l.x) || !finite(l.y)) continue;
+    const d = ((l.x - x) * w) ** 2 + ((l.y - y) * h) ** 2;
+    if (d < bestD) { bestD = d; best = l.text.trim().slice(0, NEAR_MAX); }
+  }
+  return best;
+}
+
+// Булавка формы в модели floorpin.pin: этаж есть в здании, доли в пределах 0…1, near — ближайшая подпись.
+export function pinFromForm(formPin, building) {
+  if (!formPin) return null;
+  const floor = ((building && building.floors) || []).find((f) => f.id === formPin.floor);
+  if (!floor) return null;
+  const pin = makePin(floor.id, formPin.x, formPin.y);
+  const near = nearestLabel(floor.labels, pin.x, pin.y, floor.plan && floor.plan.w, floor.plan && floor.plan.h);
+  if (near) pin.near = near;
+  return pin;
+}
+
+// Обработчик создания заявки: что делать со свойствами заявки. Повтор ничего не ломает —
+// булавку, которая уже есть в floorpin.pin (в том числе перенесённую координатором), он не трогает.
+export function migrationStep(properties, building) {
+  const p = properties || {};
+  if (readPin(p[PIN_KEY])) return { action: 'skip', reason: 'has-pin' };
+  if (!(FORM_PIN_KEY in p)) return { action: 'wait', reason: 'no-form-property' };
+  const form = readFormPin(p[FORM_PIN_KEY]);
+  if (!form) return { action: 'skip', reason: 'no-pin-in-form' };
+  const pin = pinFromForm(form, building);
+  if (!pin) return { action: 'skip', reason: 'unknown-floor' };
+  return { action: 'write', pin };
+}
+
+// Этажи для портала: без идентификаторов вложений и служебной заявки.
+export const portalFloors = (building) => ((building && building.floors) || [])
+  .map((f) => ({ id: f.id, name: f.name, w: f.plan.w, h: f.plan.h }));
 
 // Категория статуса Jira → группа булавки.
 export function statusGroup(categoryKey) {
@@ -111,7 +179,7 @@ export function toIssueRow(issue) {
     key: issue.key,
     summary: typeof f.summary === 'string' ? f.summary : '',
     status: { name: status.name || '', group: statusGroup(status.statusCategory && status.statusCategory.key) },
-    pin: readPin(issue.properties && issue.properties[PIN_KEY]),
+    pin: pinOf(issue.properties),
   };
 }
 

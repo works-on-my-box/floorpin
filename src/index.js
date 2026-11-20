@@ -5,10 +5,16 @@ import Resolver from '@forge/resolver';
 import { kvs } from '@forge/kvs';
 import {
   buildingKey, normalizeBuilding, floorInputError, withFloor, toIssueRow, makePin, readPin, ISSUE_KEY_RE,
+  pinOf, nearestLabel, migrationStep, portalFloors,
 } from './logic';
 import {
   AppError, myProjectPermissions, searchOpenIssues, issueInProject, putPin, createPlansIssue, attachPlan, planBytes,
+  portalProjectForUser, requestForUser, issuePinState, putPinAsApp,
 } from './jira';
+
+// Модули портала (manifest.yml).
+const PORTAL_CREATE = 'floorpin-portal-create';
+const PORTAL_REQUEST = 'floorpin-portal-request';
 
 const resolver = new Resolver();
 
@@ -112,4 +118,102 @@ define('setPin', async (req) => {
   return { issueKey, pin };
 });
 
+// ——— Портал JSM ———
+// Проект узнаётся по контексту модуля (его подписывает платформа), не по данным из интерфейса:
+// форма создания — по сервис-деску портала, блок заявки — по самой заявке. Доступ — тем, что пользователь
+// видит этот портал или эту заявку (запрос от его имени). Идентификатор пользователя нигде не сохраняется.
+async function portalScope(req) {
+  const ctx = req.context || {};
+  const ext = ctx.extension || {};
+  const portalId = ext.portal && ext.portal.id != null ? String(ext.portal.id) : '';
+  if (ctx.moduleKey === PORTAL_REQUEST) {
+    const key = ext.request && ext.request.key;
+    if (typeof key !== 'string' || !ISSUE_KEY_RE.test(key)) throw new AppError('bad-context', 'Open this from a request.');
+    const [seen, state] = await Promise.all([requestForUser(key), issuePinState(key)]);
+    if (portalId && portalId !== seen.serviceDeskId) throw new AppError('no-access', 'This request is not available.');
+    return { projectId: state.projectId, properties: state.properties };
+  }
+  if (ctx.moduleKey === PORTAL_CREATE) {
+    if (!/^[1-9][0-9]*$/.test(portalId)) throw new AppError('bad-context', 'Open this from a portal.');
+    return { projectId: await portalProjectForUser(portalId) };
+  }
+  throw new AppError('bad-context', 'Open this from a portal.');
+}
+
+async function planPayload(floor) {
+  const { mime, buf } = await planBytes(floor.plan.attachmentId);
+  return { floorId: floor.id, mime, bytes: buf.length, data: buf.toString('base64') };
+}
+
+// Форма создания заявки: этажи здания и сразу план первого (на один запрос меньше).
+define('portalForm', async (req) => {
+  const { projectId } = await portalScope(req);
+  const building = await loadBuilding(projectId);
+  const floors = portalFloors(building);
+  return { floors, plan: floors.length ? await planPayload(building.floors[0]) : null };
+});
+
+// План другого этажа здания этого портала.
+define('portalPlan', async (req) => {
+  const { projectId } = await portalScope(req);
+  const building = await loadBuilding(projectId);
+  const floor = building.floors.find((f) => f.id === (req.payload && req.payload.floorId));
+  if (!floor) throw new AppError('not-found', 'This floor no longer exists.');
+  return { plan: await planPayload(floor) };
+});
+
+// Блок «Where on the floor» в заявке: план с булавкой только этой заявки.
+define('portalRequest', async (req) => {
+  const { projectId, properties } = await portalScope(req);
+  const building = await loadBuilding(projectId);
+  const pin = pinOf(properties);
+  const floor = pin && building.floors.find((f) => f.id === pin.floor);
+  if (!floor) return { pin: null, hasFloors: building.floors.length > 0 };
+  const near = pin.near || nearestLabel(floor.labels, pin.x, pin.y, floor.plan.w, floor.plan.h);
+  return {
+    pin: { x: pin.x, y: pin.y },
+    near: near || null,
+    floor: { id: floor.id, name: floor.name, w: floor.plan.w, h: floor.plan.h },
+    plan: await planPayload(floor),
+  };
+});
+
 export const handler = resolver.getDefinitions();
+
+// ——— Событие «заявка создана» ———
+// Булавка с формы портала лежит в свойстве с ключом-UUID приложения; переносим её в floorpin.pin.
+// Свойство формы может записаться чуть позже события — несколько коротких повторов.
+const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const TRIES = 4;
+
+export async function onIssueCreated(event) {
+  const key = event && event.issue && event.issue.key;
+  if (typeof key !== 'string' || !ISSUE_KEY_RE.test(key)) return;
+  const t0 = Date.now();
+  try {
+    const fromEvent = event.issue.fields && event.issue.fields.project && event.issue.fields.project.id;
+    let building = fromEvent ? await loadBuilding(String(fromEvent)) : null;
+    if (building && !building.floors.length) return; // у проекта нет здания — булавки быть не может
+    for (let attempt = 1; attempt <= TRIES; attempt += 1) {
+      const state = await issuePinState(key);
+      if (!building) {
+        building = await loadBuilding(state.projectId);
+        if (!building.floors.length) return;
+      }
+      const step = migrationStep(state.properties, building);
+      if (step.action === 'write') {
+        await putPinAsApp(key, step.pin);
+        console.log(`[floorpin] ${key}: pin from the portal form saved (try ${attempt}, ${Date.now() - t0} ms)`);
+        return;
+      }
+      if (step.action === 'skip') {
+        console.log(`[floorpin] ${key}: ${step.reason} (try ${attempt}, ${Date.now() - t0} ms)`);
+        return;
+      }
+      if (attempt < TRIES) await sleep(2000);
+    }
+    console.log(`[floorpin] ${key}: no portal form property (${Date.now() - t0} ms)`);
+  } catch (e) {
+    console.error(`[floorpin] ${key}: ${e && e.message}`, e && e.detail ? JSON.stringify(e.detail) : '');
+  }
+}

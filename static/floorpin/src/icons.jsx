@@ -1,4 +1,7 @@
 // Значки в стиле Atlassian (16 px, цвет — currentColor).
+// Контур булавки: острие в (0, 0), головка — круг радиуса 10 с центром в (0, -19).
+export const PIN_PATH = 'M0 0C-1.6-5.5-10-11-10-19A10 10 0 1 1 10-19C10-11 1.6-5.5 0 0Z';
+
 export const PlusIcon = () => (
   <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className="fp-icon"><path d="M8 2.5v11M2.5 8h11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" fill="none" /></svg>
 );

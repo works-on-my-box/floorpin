@@ -25,17 +25,20 @@ export function flag(type, title, description) {
   }
 }
 
+// Байты картинки (base64 с сервера) → адрес blob: для <img>.
+export function blobUrl(mime, data) {
+  const bin = atob(data);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes], { type: mime }));
+}
+
 // Картинка плана с сервера → адрес blob: для <img>; один раз на этаж за время открытой страницы.
 const planCache = new Map();
 export function planUrl(floorId, attachmentId) {
   const key = `${floorId}:${attachmentId}`;
   if (!planCache.has(key)) {
-    const p = call('planImage', { floorId }).then((r) => {
-      const bin = atob(r.data);
-      const bytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-      return URL.createObjectURL(new Blob([bytes], { type: r.mime }));
-    });
+    const p = call('planImage', { floorId }).then((r) => blobUrl(r.mime, r.data));
     p.catch(() => planCache.delete(key));
     planCache.set(key, p);
   }

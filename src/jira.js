@@ -1,7 +1,7 @@
 // Вызовы Jira REST для Floorpin. asUser — от имени того, кто открыл страницу (права Jira работают как обычно);
 // asApp — только для служебной заявки с планами (создать, приложить картинку, отдать её байты).
 import api, { route } from '@forge/api';
-import { PIN_KEY, PLANS_SUMMARY, PAGE_SIZE, openIssuesJql } from './logic';
+import { PIN_KEY, FORM_PIN_KEY, PLANS_SUMMARY, PAGE_SIZE, openIssuesJql } from './logic';
 
 // Ошибка с кодом для интерфейса и коротким ответом Jira для отладки (журнал Forge опаздывает).
 export class AppError extends Error {
@@ -44,7 +44,7 @@ export async function searchOpenIssues(projectId, nextPageToken) {
       jql: openIssuesJql(projectId),
       maxResults: PAGE_SIZE,
       fields: ['summary', 'status'],
-      properties: [PIN_KEY],
+      properties: [PIN_KEY, FORM_PIN_KEY],
       ...(nextPageToken ? { nextPageToken } : {}),
     },
   });
@@ -117,4 +117,46 @@ export async function planBytes(attachmentId) {
       { status: res.status, body: (await res.text()).slice(0, 300) });
   }
   return { mime: (res.headers.get('content-type') || 'image/png').split(';')[0], buf: Buffer.from(await res.arrayBuffer()) };
+}
+
+// Портал. Доступ — запросом от имени того, кто открыл портал (клиент видит свой портал и свои заявки);
+// всё остальное — от имени приложения: у клиента нет прав ни на поиск Jira, ни на свойства, ни на вложения.
+const noAccess = (e) => e.code === 'not-found' || e.code === 'forbidden';
+
+// Сервис-деск портала, если пользователь его видит: проект — из ответа Jira.
+export async function portalProjectForUser(serviceDeskId) {
+  try {
+    const sd = await call(api.asUser(), route`/rest/servicedeskapi/servicedesk/${serviceDeskId}`);
+    if (!sd || !sd.projectId) throw new AppError('no-access', 'This portal is not available.');
+    return String(sd.projectId);
+  } catch (e) {
+    if (noAccess(e)) throw new AppError('no-access', 'This portal is not available.', e.detail);
+    throw e;
+  }
+}
+
+// Заявка портала, если пользователь её видит: номер сервис-деска — из ответа Jira.
+export async function requestForUser(issueKey) {
+  try {
+    const r = await call(api.asUser(), route`/rest/servicedeskapi/request/${issueKey}`);
+    if (!r || !r.serviceDeskId) throw new AppError('no-access', 'This request is not available.');
+    return { serviceDeskId: String(r.serviceDeskId) };
+  } catch (e) {
+    if (noAccess(e)) throw new AppError('no-access', 'This request is not available.', e.detail);
+    throw e;
+  }
+}
+
+// Проект и свойства-булавки заявки — от имени приложения.
+export async function issuePinState(issueKey) {
+  const props = [PIN_KEY, FORM_PIN_KEY].join(',');
+  const j = await call(api.asApp(), route`/rest/api/3/issue/${issueKey}?fields=project&properties=${props}`);
+  return {
+    projectId: String(j && j.fields && j.fields.project && j.fields.project.id || ''),
+    properties: (j && j.properties) || {},
+  };
+}
+
+export async function putPinAsApp(issueKey, pin) {
+  await call(api.asApp(), route`/rest/api/3/issue/${issueKey}/properties/${PIN_KEY}`, { method: 'PUT', json: pin });
 }
