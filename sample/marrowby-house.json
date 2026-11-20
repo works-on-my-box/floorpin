@@ -1,0 +1,1603 @@
+{
+  "v": 1,
+  "building": {
+    "name": "Marrowby House",
+    "use": "Office building let to company tenants"
+  },
+  "settings": {
+    "handoverMonthsAgo": 10,
+    "warrantyMonths": 12,
+    "trades": [
+      {
+        "kind": "plumbing",
+        "org": "tarnfield"
+      },
+      {
+        "kind": "electrical",
+        "org": "kellbright"
+      },
+      {
+        "kind": "hvac",
+        "org": "tessmere"
+      },
+      {
+        "kind": "joinery",
+        "org": "quarrow"
+      },
+      {
+        "kind": "decorating",
+        "org": "ferrimond"
+      },
+      {
+        "kind": "glazing",
+        "org": "paneworth"
+      },
+      {
+        "kind": "cleaning",
+        "org": null
+      },
+      {
+        "kind": "other",
+        "org": null
+      }
+    ]
+  },
+  "organizations": [
+    {
+      "id": "orrinwell",
+      "name": "Orrinwell Partners",
+      "role": "tenant"
+    },
+    {
+      "id": "caddowe",
+      "name": "Caddowe Analytics",
+      "role": "tenant"
+    },
+    {
+      "id": "halvorne",
+      "name": "Halvorne Legal",
+      "role": "tenant"
+    },
+    {
+      "id": "velmarsh",
+      "name": "Velmarsh Studio",
+      "role": "tenant"
+    },
+    {
+      "id": "kellbright",
+      "name": "Kellbright Electrical",
+      "role": "contractor",
+      "trade": "electrical"
+    },
+    {
+      "id": "tarnfield",
+      "name": "Tarnfield Plumbing & Heating",
+      "role": "contractor",
+      "trade": "plumbing"
+    },
+    {
+      "id": "tessmere",
+      "name": "Tessmere Air",
+      "role": "contractor",
+      "trade": "hvac"
+    },
+    {
+      "id": "quarrow",
+      "name": "Quarrow Joinery",
+      "role": "contractor",
+      "trade": "joinery"
+    },
+    {
+      "id": "ferrimond",
+      "name": "Ferrimond Decorating",
+      "role": "contractor",
+      "trade": "decorating"
+    },
+    {
+      "id": "paneworth",
+      "name": "Paneworth Glazing",
+      "role": "contractor",
+      "trade": "glazing"
+    }
+  ],
+  "floors": [
+    {
+      "id": "L2",
+      "name": "Level 2",
+      "order": 2,
+      "plan": {
+        "file": "level-2.png",
+        "svg": "level-2.svg",
+        "w": 2000,
+        "h": 1250
+      },
+      "tenants": [
+        "caddowe",
+        "orrinwell"
+      ],
+      "risers": [
+        {
+          "id": "R1",
+          "x": 0.3875,
+          "y": 0.6504
+        },
+        {
+          "id": "R2",
+          "x": 0.6125,
+          "y": 0.6504
+        }
+      ],
+      "rooms": [
+        {
+          "id": "wc",
+          "label": "WC",
+          "tenant": null,
+          "x0": 0.37,
+          "y0": 0.376,
+          "x1": 0.45,
+          "y1": 0.544
+        },
+        {
+          "id": "awc",
+          "label": "Accessible WC",
+          "tenant": null,
+          "x0": 0.37,
+          "y0": 0.544,
+          "x1": 0.45,
+          "y1": 0.616
+        },
+        {
+          "id": "r1",
+          "label": "Riser R1",
+          "tenant": null,
+          "x0": 0.37,
+          "y0": 0.616,
+          "x1": 0.45,
+          "y1": 0.688
+        },
+        {
+          "id": "lifts",
+          "label": "Lifts",
+          "tenant": null,
+          "x0": 0.45,
+          "y0": 0.376,
+          "x1": 0.55,
+          "y1": 0.48
+        },
+        {
+          "id": "lobby",
+          "label": "Lift lobby",
+          "tenant": null,
+          "x0": 0.45,
+          "y0": 0.48,
+          "x1": 0.55,
+          "y1": 0.688
+        },
+        {
+          "id": "stair",
+          "label": "Stair",
+          "tenant": null,
+          "x0": 0.55,
+          "y0": 0.376,
+          "x1": 0.63,
+          "y1": 0.544
+        },
+        {
+          "id": "elec",
+          "label": "Electrical room",
+          "tenant": null,
+          "x0": 0.55,
+          "y0": 0.544,
+          "x1": 0.63,
+          "y1": 0.616
+        },
+        {
+          "id": "r2",
+          "label": "Riser R2",
+          "tenant": null,
+          "x0": 0.55,
+          "y0": 0.616,
+          "x1": 0.63,
+          "y1": 0.688
+        },
+        {
+          "id": "2.01",
+          "label": "2.01 Open plan",
+          "tenant": "caddowe",
+          "x0": 0.045,
+          "y0": 0.064,
+          "x1": 0.37,
+          "y1": 0.688
+        },
+        {
+          "id": "2.02",
+          "label": "2.02 Meeting room",
+          "tenant": "caddowe",
+          "x0": 0.37,
+          "y0": 0.064,
+          "x1": 0.5,
+          "y1": 0.376
+        },
+        {
+          "id": "2.03",
+          "label": "2.03 Meeting room",
+          "tenant": "caddowe",
+          "x0": 0.045,
+          "y0": 0.688,
+          "x1": 0.175,
+          "y1": 0.896
+        },
+        {
+          "id": "2.04",
+          "label": "2.04 Tea point",
+          "tenant": "caddowe",
+          "x0": 0.175,
+          "y0": 0.688,
+          "x1": 0.37,
+          "y1": 0.896
+        },
+        {
+          "id": "2.05",
+          "label": "2.05 Reception",
+          "tenant": "caddowe",
+          "x0": 0.37,
+          "y0": 0.768,
+          "x1": 0.5,
+          "y1": 0.896
+        },
+        {
+          "id": "lobby2",
+          "label": "Lobby",
+          "tenant": null,
+          "x0": 0.37,
+          "y0": 0.688,
+          "x1": 0.63,
+          "y1": 0.768
+        },
+        {
+          "id": "2.06",
+          "label": "2.06 Reception",
+          "tenant": "orrinwell",
+          "x0": 0.5,
+          "y0": 0.768,
+          "x1": 0.63,
+          "y1": 0.896
+        },
+        {
+          "id": "2.07",
+          "label": "2.07 Office",
+          "tenant": "orrinwell",
+          "x0": 0.5,
+          "y0": 0.064,
+          "x1": 0.63,
+          "y1": 0.272
+        },
+        {
+          "id": "2.08",
+          "label": "2.08 Office",
+          "tenant": "orrinwell",
+          "x0": 0.63,
+          "y0": 0.064,
+          "x1": 0.76,
+          "y1": 0.272
+        },
+        {
+          "id": "2.09",
+          "label": "2.09 Meeting room",
+          "tenant": "orrinwell",
+          "x0": 0.76,
+          "y0": 0.064,
+          "x1": 0.955,
+          "y1": 0.272
+        },
+        {
+          "id": "corridor",
+          "label": "Corridor",
+          "tenant": "orrinwell",
+          "x0": 0.5,
+          "y0": 0.272,
+          "x1": 0.955,
+          "y1": 0.376
+        },
+        {
+          "id": "2.10",
+          "label": "2.10 Print room",
+          "tenant": "orrinwell",
+          "x0": 0.63,
+          "y0": 0.376,
+          "x1": 0.76,
+          "y1": 0.48
+        },
+        {
+          "id": "K2E",
+          "label": "Kitchen 2E",
+          "tenant": "orrinwell",
+          "x0": 0.63,
+          "y0": 0.48,
+          "x1": 0.76,
+          "y1": 0.688
+        },
+        {
+          "id": "2.11",
+          "label": "2.11 Open plan",
+          "tenant": "orrinwell",
+          "x0": 0.76,
+          "y0": 0.376,
+          "x1": 0.955,
+          "y1": 0.896
+        },
+        {
+          "id": "2.12",
+          "label": "2.12 Breakout",
+          "tenant": "orrinwell",
+          "x0": 0.63,
+          "y0": 0.688,
+          "x1": 0.76,
+          "y1": 0.896
+        }
+      ],
+      "labels": [
+        {
+          "x": 0.41,
+          "y": 0.46,
+          "text": "WC"
+        },
+        {
+          "x": 0.41,
+          "y": 0.58,
+          "text": "Accessible WC"
+        },
+        {
+          "x": 0.3875,
+          "y": 0.6504,
+          "text": "Riser R1"
+        },
+        {
+          "x": 0.5,
+          "y": 0.428,
+          "text": "Lifts"
+        },
+        {
+          "x": 0.5,
+          "y": 0.584,
+          "text": "Lift lobby"
+        },
+        {
+          "x": 0.59,
+          "y": 0.46,
+          "text": "Stair"
+        },
+        {
+          "x": 0.59,
+          "y": 0.58,
+          "text": "Electrical room"
+        },
+        {
+          "x": 0.6125,
+          "y": 0.6504,
+          "text": "Riser R2"
+        },
+        {
+          "x": 0.2075,
+          "y": 0.376,
+          "text": "2.01 Open plan"
+        },
+        {
+          "x": 0.435,
+          "y": 0.22,
+          "text": "2.02 Meeting room"
+        },
+        {
+          "x": 0.11,
+          "y": 0.792,
+          "text": "2.03 Meeting room"
+        },
+        {
+          "x": 0.2725,
+          "y": 0.792,
+          "text": "2.04 Tea point"
+        },
+        {
+          "x": 0.435,
+          "y": 0.832,
+          "text": "2.05 Reception"
+        },
+        {
+          "x": 0.5,
+          "y": 0.728,
+          "text": "Lobby"
+        },
+        {
+          "x": 0.565,
+          "y": 0.832,
+          "text": "2.06 Reception"
+        },
+        {
+          "x": 0.565,
+          "y": 0.168,
+          "text": "2.07 Office"
+        },
+        {
+          "x": 0.695,
+          "y": 0.168,
+          "text": "2.08 Office"
+        },
+        {
+          "x": 0.8575,
+          "y": 0.168,
+          "text": "2.09 Meeting room"
+        },
+        {
+          "x": 0.7275,
+          "y": 0.324,
+          "text": "Corridor"
+        },
+        {
+          "x": 0.695,
+          "y": 0.428,
+          "text": "2.10 Print room"
+        },
+        {
+          "x": 0.695,
+          "y": 0.584,
+          "text": "Kitchen 2E"
+        },
+        {
+          "x": 0.8575,
+          "y": 0.636,
+          "text": "2.11 Open plan"
+        },
+        {
+          "x": 0.695,
+          "y": 0.792,
+          "text": "2.12 Breakout"
+        }
+      ]
+    },
+    {
+      "id": "L3",
+      "name": "Level 3",
+      "order": 3,
+      "plan": {
+        "file": "level-3.png",
+        "svg": "level-3.svg",
+        "w": 2000,
+        "h": 1250
+      },
+      "tenants": [
+        "halvorne"
+      ],
+      "risers": [
+        {
+          "id": "R1",
+          "x": 0.3875,
+          "y": 0.6504
+        },
+        {
+          "id": "R2",
+          "x": 0.6125,
+          "y": 0.6504
+        }
+      ],
+      "rooms": [
+        {
+          "id": "wc",
+          "label": "WC",
+          "tenant": null,
+          "x0": 0.37,
+          "y0": 0.376,
+          "x1": 0.45,
+          "y1": 0.544
+        },
+        {
+          "id": "awc",
+          "label": "Accessible WC",
+          "tenant": null,
+          "x0": 0.37,
+          "y0": 0.544,
+          "x1": 0.45,
+          "y1": 0.616
+        },
+        {
+          "id": "r1",
+          "label": "Riser R1",
+          "tenant": null,
+          "x0": 0.37,
+          "y0": 0.616,
+          "x1": 0.45,
+          "y1": 0.688
+        },
+        {
+          "id": "lifts",
+          "label": "Lifts",
+          "tenant": null,
+          "x0": 0.45,
+          "y0": 0.376,
+          "x1": 0.55,
+          "y1": 0.48
+        },
+        {
+          "id": "lobby",
+          "label": "Lift lobby",
+          "tenant": null,
+          "x0": 0.45,
+          "y0": 0.48,
+          "x1": 0.55,
+          "y1": 0.688
+        },
+        {
+          "id": "stair",
+          "label": "Stair",
+          "tenant": null,
+          "x0": 0.55,
+          "y0": 0.376,
+          "x1": 0.63,
+          "y1": 0.544
+        },
+        {
+          "id": "elec",
+          "label": "Electrical room",
+          "tenant": null,
+          "x0": 0.55,
+          "y0": 0.544,
+          "x1": 0.63,
+          "y1": 0.616
+        },
+        {
+          "id": "r2",
+          "label": "Riser R2",
+          "tenant": null,
+          "x0": 0.55,
+          "y0": 0.616,
+          "x1": 0.63,
+          "y1": 0.688
+        },
+        {
+          "id": "3.01",
+          "label": "3.01 Partner office",
+          "tenant": "halvorne",
+          "x0": 0.045,
+          "y0": 0.064,
+          "x1": 0.24,
+          "y1": 0.272
+        },
+        {
+          "id": "3.02",
+          "label": "3.02 Office",
+          "tenant": "halvorne",
+          "x0": 0.24,
+          "y0": 0.064,
+          "x1": 0.37,
+          "y1": 0.272
+        },
+        {
+          "id": "3.03",
+          "label": "3.03 Office",
+          "tenant": "halvorne",
+          "x0": 0.37,
+          "y0": 0.064,
+          "x1": 0.5,
+          "y1": 0.272
+        },
+        {
+          "id": "3.04",
+          "label": "3.04 Office",
+          "tenant": "halvorne",
+          "x0": 0.5,
+          "y0": 0.064,
+          "x1": 0.63,
+          "y1": 0.272
+        },
+        {
+          "id": "3.05",
+          "label": "3.05 Office",
+          "tenant": "halvorne",
+          "x0": 0.63,
+          "y0": 0.064,
+          "x1": 0.76,
+          "y1": 0.272
+        },
+        {
+          "id": "3.06",
+          "label": "3.06 Partner office",
+          "tenant": "halvorne",
+          "x0": 0.76,
+          "y0": 0.064,
+          "x1": 0.955,
+          "y1": 0.272
+        },
+        {
+          "id": "corridor",
+          "label": "Corridor",
+          "tenant": "halvorne",
+          "x0": 0.045,
+          "y0": 0.272,
+          "x1": 0.955,
+          "y1": 0.376
+        },
+        {
+          "id": "3.07",
+          "label": "3.07 Open plan",
+          "tenant": "halvorne",
+          "x0": 0.045,
+          "y0": 0.376,
+          "x1": 0.37,
+          "y1": 0.688
+        },
+        {
+          "id": "3.08",
+          "label": "3.08 Meeting room",
+          "tenant": "halvorne",
+          "x0": 0.045,
+          "y0": 0.688,
+          "x1": 0.24,
+          "y1": 0.896
+        },
+        {
+          "id": "3.09",
+          "label": "3.09 Meeting room",
+          "tenant": "halvorne",
+          "x0": 0.24,
+          "y0": 0.688,
+          "x1": 0.37,
+          "y1": 0.896
+        },
+        {
+          "id": "3.10",
+          "label": "3.10 Reception",
+          "tenant": "halvorne",
+          "x0": 0.37,
+          "y0": 0.688,
+          "x1": 0.63,
+          "y1": 0.896
+        },
+        {
+          "id": "3.11",
+          "label": "3.11 Print room",
+          "tenant": "halvorne",
+          "x0": 0.63,
+          "y0": 0.376,
+          "x1": 0.76,
+          "y1": 0.48
+        },
+        {
+          "id": "K3E",
+          "label": "Kitchen 3E",
+          "tenant": "halvorne",
+          "x0": 0.63,
+          "y0": 0.48,
+          "x1": 0.76,
+          "y1": 0.688
+        },
+        {
+          "id": "3.12",
+          "label": "3.12 Open plan",
+          "tenant": "halvorne",
+          "x0": 0.76,
+          "y0": 0.376,
+          "x1": 0.955,
+          "y1": 0.688
+        },
+        {
+          "id": "3.13",
+          "label": "3.13 Breakout",
+          "tenant": "halvorne",
+          "x0": 0.63,
+          "y0": 0.688,
+          "x1": 0.825,
+          "y1": 0.896
+        },
+        {
+          "id": "3.14",
+          "label": "3.14 Meeting room",
+          "tenant": "halvorne",
+          "x0": 0.825,
+          "y0": 0.688,
+          "x1": 0.955,
+          "y1": 0.896
+        }
+      ],
+      "labels": [
+        {
+          "x": 0.41,
+          "y": 0.46,
+          "text": "WC"
+        },
+        {
+          "x": 0.41,
+          "y": 0.58,
+          "text": "Accessible WC"
+        },
+        {
+          "x": 0.3875,
+          "y": 0.6504,
+          "text": "Riser R1"
+        },
+        {
+          "x": 0.5,
+          "y": 0.428,
+          "text": "Lifts"
+        },
+        {
+          "x": 0.5,
+          "y": 0.584,
+          "text": "Lift lobby"
+        },
+        {
+          "x": 0.59,
+          "y": 0.46,
+          "text": "Stair"
+        },
+        {
+          "x": 0.59,
+          "y": 0.58,
+          "text": "Electrical room"
+        },
+        {
+          "x": 0.6125,
+          "y": 0.6504,
+          "text": "Riser R2"
+        },
+        {
+          "x": 0.1425,
+          "y": 0.168,
+          "text": "3.01 Partner office"
+        },
+        {
+          "x": 0.305,
+          "y": 0.168,
+          "text": "3.02 Office"
+        },
+        {
+          "x": 0.435,
+          "y": 0.168,
+          "text": "3.03 Office"
+        },
+        {
+          "x": 0.565,
+          "y": 0.168,
+          "text": "3.04 Office"
+        },
+        {
+          "x": 0.695,
+          "y": 0.168,
+          "text": "3.05 Office"
+        },
+        {
+          "x": 0.8575,
+          "y": 0.168,
+          "text": "3.06 Partner office"
+        },
+        {
+          "x": 0.5,
+          "y": 0.324,
+          "text": "Corridor"
+        },
+        {
+          "x": 0.2075,
+          "y": 0.532,
+          "text": "3.07 Open plan"
+        },
+        {
+          "x": 0.1425,
+          "y": 0.792,
+          "text": "3.08 Meeting room"
+        },
+        {
+          "x": 0.305,
+          "y": 0.792,
+          "text": "3.09 Meeting room"
+        },
+        {
+          "x": 0.5,
+          "y": 0.792,
+          "text": "3.10 Reception"
+        },
+        {
+          "x": 0.695,
+          "y": 0.428,
+          "text": "3.11 Print room"
+        },
+        {
+          "x": 0.695,
+          "y": 0.584,
+          "text": "Kitchen 3E"
+        },
+        {
+          "x": 0.8575,
+          "y": 0.532,
+          "text": "3.12 Open plan"
+        },
+        {
+          "x": 0.7275,
+          "y": 0.792,
+          "text": "3.13 Breakout"
+        },
+        {
+          "x": 0.89,
+          "y": 0.792,
+          "text": "3.14 Meeting room"
+        }
+      ]
+    },
+    {
+      "id": "L4",
+      "name": "Level 4",
+      "order": 4,
+      "plan": {
+        "file": "level-4.png",
+        "svg": "level-4.svg",
+        "w": 2000,
+        "h": 1250
+      },
+      "tenants": [
+        "velmarsh"
+      ],
+      "risers": [
+        {
+          "id": "R1",
+          "x": 0.3875,
+          "y": 0.6504
+        },
+        {
+          "id": "R2",
+          "x": 0.6125,
+          "y": 0.6504
+        }
+      ],
+      "rooms": [
+        {
+          "id": "wc",
+          "label": "WC",
+          "tenant": null,
+          "x0": 0.37,
+          "y0": 0.376,
+          "x1": 0.45,
+          "y1": 0.544
+        },
+        {
+          "id": "awc",
+          "label": "Accessible WC",
+          "tenant": null,
+          "x0": 0.37,
+          "y0": 0.544,
+          "x1": 0.45,
+          "y1": 0.616
+        },
+        {
+          "id": "r1",
+          "label": "Riser R1",
+          "tenant": null,
+          "x0": 0.37,
+          "y0": 0.616,
+          "x1": 0.45,
+          "y1": 0.688
+        },
+        {
+          "id": "lifts",
+          "label": "Lifts",
+          "tenant": null,
+          "x0": 0.45,
+          "y0": 0.376,
+          "x1": 0.55,
+          "y1": 0.48
+        },
+        {
+          "id": "lobby",
+          "label": "Lift lobby",
+          "tenant": null,
+          "x0": 0.45,
+          "y0": 0.48,
+          "x1": 0.55,
+          "y1": 0.688
+        },
+        {
+          "id": "stair",
+          "label": "Stair",
+          "tenant": null,
+          "x0": 0.55,
+          "y0": 0.376,
+          "x1": 0.63,
+          "y1": 0.544
+        },
+        {
+          "id": "elec",
+          "label": "Electrical room",
+          "tenant": null,
+          "x0": 0.55,
+          "y0": 0.544,
+          "x1": 0.63,
+          "y1": 0.616
+        },
+        {
+          "id": "r2",
+          "label": "Riser R2",
+          "tenant": null,
+          "x0": 0.55,
+          "y0": 0.616,
+          "x1": 0.63,
+          "y1": 0.688
+        },
+        {
+          "id": "4.01",
+          "label": "4.01 Studio",
+          "tenant": "velmarsh",
+          "x0": 0.045,
+          "y0": 0.064,
+          "x1": 0.37,
+          "y1": 0.688
+        },
+        {
+          "id": "4.02",
+          "label": "4.02 Meeting room",
+          "tenant": "velmarsh",
+          "x0": 0.37,
+          "y0": 0.064,
+          "x1": 0.565,
+          "y1": 0.272
+        },
+        {
+          "id": "4.03",
+          "label": "4.03 Director's office",
+          "tenant": "velmarsh",
+          "x0": 0.565,
+          "y0": 0.064,
+          "x1": 0.695,
+          "y1": 0.272
+        },
+        {
+          "id": "4.04",
+          "label": "4.04 Workshop",
+          "tenant": "velmarsh",
+          "x0": 0.695,
+          "y0": 0.064,
+          "x1": 0.955,
+          "y1": 0.272
+        },
+        {
+          "id": "corridor",
+          "label": "Corridor",
+          "tenant": "velmarsh",
+          "x0": 0.37,
+          "y0": 0.272,
+          "x1": 0.955,
+          "y1": 0.376
+        },
+        {
+          "id": "4.05",
+          "label": "4.05 Print room",
+          "tenant": "velmarsh",
+          "x0": 0.63,
+          "y0": 0.376,
+          "x1": 0.76,
+          "y1": 0.48
+        },
+        {
+          "id": "K4E",
+          "label": "Kitchen 4E",
+          "tenant": "velmarsh",
+          "x0": 0.63,
+          "y0": 0.48,
+          "x1": 0.76,
+          "y1": 0.584
+        },
+        {
+          "id": "4.06",
+          "label": "4.06 Store",
+          "tenant": "velmarsh",
+          "x0": 0.63,
+          "y0": 0.584,
+          "x1": 0.76,
+          "y1": 0.688
+        },
+        {
+          "id": "4.07",
+          "label": "4.07 Edit suite",
+          "tenant": "velmarsh",
+          "x0": 0.045,
+          "y0": 0.688,
+          "x1": 0.175,
+          "y1": 0.896
+        },
+        {
+          "id": "4.08",
+          "label": "4.08 Meeting room",
+          "tenant": "velmarsh",
+          "x0": 0.175,
+          "y0": 0.688,
+          "x1": 0.37,
+          "y1": 0.896
+        },
+        {
+          "id": "4.09",
+          "label": "4.09 Reception",
+          "tenant": "velmarsh",
+          "x0": 0.37,
+          "y0": 0.688,
+          "x1": 0.63,
+          "y1": 0.896
+        },
+        {
+          "id": "4.10",
+          "label": "4.10 Breakout",
+          "tenant": "velmarsh",
+          "x0": 0.63,
+          "y0": 0.688,
+          "x1": 0.76,
+          "y1": 0.896
+        },
+        {
+          "id": "4.11",
+          "label": "4.11 Project room",
+          "tenant": "velmarsh",
+          "x0": 0.76,
+          "y0": 0.376,
+          "x1": 0.955,
+          "y1": 0.688
+        },
+        {
+          "id": "4.12",
+          "label": "4.12 Library",
+          "tenant": "velmarsh",
+          "x0": 0.76,
+          "y0": 0.688,
+          "x1": 0.955,
+          "y1": 0.896
+        }
+      ],
+      "labels": [
+        {
+          "x": 0.41,
+          "y": 0.46,
+          "text": "WC"
+        },
+        {
+          "x": 0.41,
+          "y": 0.58,
+          "text": "Accessible WC"
+        },
+        {
+          "x": 0.3875,
+          "y": 0.6504,
+          "text": "Riser R1"
+        },
+        {
+          "x": 0.5,
+          "y": 0.428,
+          "text": "Lifts"
+        },
+        {
+          "x": 0.5,
+          "y": 0.584,
+          "text": "Lift lobby"
+        },
+        {
+          "x": 0.59,
+          "y": 0.46,
+          "text": "Stair"
+        },
+        {
+          "x": 0.59,
+          "y": 0.58,
+          "text": "Electrical room"
+        },
+        {
+          "x": 0.6125,
+          "y": 0.6504,
+          "text": "Riser R2"
+        },
+        {
+          "x": 0.2075,
+          "y": 0.376,
+          "text": "4.01 Studio"
+        },
+        {
+          "x": 0.4675,
+          "y": 0.168,
+          "text": "4.02 Meeting room"
+        },
+        {
+          "x": 0.63,
+          "y": 0.168,
+          "text": "4.03 Director's office"
+        },
+        {
+          "x": 0.825,
+          "y": 0.168,
+          "text": "4.04 Workshop"
+        },
+        {
+          "x": 0.6625,
+          "y": 0.324,
+          "text": "Corridor"
+        },
+        {
+          "x": 0.695,
+          "y": 0.428,
+          "text": "4.05 Print room"
+        },
+        {
+          "x": 0.695,
+          "y": 0.532,
+          "text": "Kitchen 4E"
+        },
+        {
+          "x": 0.695,
+          "y": 0.636,
+          "text": "4.06 Store"
+        },
+        {
+          "x": 0.11,
+          "y": 0.792,
+          "text": "4.07 Edit suite"
+        },
+        {
+          "x": 0.2725,
+          "y": 0.792,
+          "text": "4.08 Meeting room"
+        },
+        {
+          "x": 0.5,
+          "y": 0.792,
+          "text": "4.09 Reception"
+        },
+        {
+          "x": 0.695,
+          "y": 0.792,
+          "text": "4.10 Breakout"
+        },
+        {
+          "x": 0.8575,
+          "y": 0.532,
+          "text": "4.11 Project room"
+        },
+        {
+          "x": 0.8575,
+          "y": 0.792,
+          "text": "4.12 Library"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "groupRadius": 0.11,
+    "groupRadiusUnit": "fraction of plan width; dy is scaled by plan h/w, so distance is measured in plan pixels / plan width",
+    "groups": {
+      "G1": {
+        "kind": "plumbing",
+        "contractor": "tarnfield",
+        "expectedHint": "One likely cause: water from riser R2 showing up on Levels 2, 3 and 4. One job for Tarnfield Plumbing & Heating instead of five separate call-outs.",
+        "notInGroup": [
+          {
+            "issue": "MH-13",
+            "reason": "Inside the G1 radius (Kitchen 3E), but the kind of work is electrical, not plumbing: a light out above the counter is not caused by the riser. The group is formed by kind of work and place together, not by distance alone."
+          },
+          {
+            "issue": "MH-14",
+            "reason": "Near the group on Level 3 but outside the radius, and the kind of work is other (window blind)."
+          }
+        ]
+      },
+      "G2": {
+        "kind": "hvac",
+        "contractor": "tessmere",
+        "expectedHint": "Three neighbouring rooms in the south-west corner of Level 4 are too warm: one cooling check of that zone by Tessmere Air."
+      },
+      "G3": {
+        "kind": "joinery",
+        "contractor": "quarrow",
+        "expectedHint": "Repeat at the spot of a completed job (meeting room door closer, Level 2): send it back to Quarrow Joinery as a return, not a new job."
+      }
+    }
+  },
+  "issues": [
+    {
+      "id": "MH-01",
+      "n": 1,
+      "floor": "L2",
+      "x": 0.65,
+      "y": 0.52,
+      "room": "K2E",
+      "tenant": "orrinwell",
+      "summary": "Brown stain on ceiling tile in kitchen",
+      "description": "One of the ceiling tiles above the kitchen counter has a brown ring on it, and it looks bigger than it was. Could someone check what is going on above it?",
+      "expectedKind": "plumbing",
+      "state": "open",
+      "group": "G1"
+    },
+    {
+      "id": "MH-02",
+      "n": 2,
+      "floor": "L2",
+      "x": 0.3925,
+      "y": 0.324,
+      "room": "2.02",
+      "tenant": "caddowe",
+      "summary": "Meeting room door slams shut",
+      "description": "The door to our meeting room slams every time someone lets go of it. The closer at the top seems far too strong.",
+      "expectedKind": "joinery",
+      "state": "done",
+      "group": "G3"
+    },
+    {
+      "id": "MH-03",
+      "n": 3,
+      "floor": "L2",
+      "x": 0.3975,
+      "y": 0.316,
+      "room": "2.02",
+      "tenant": "caddowe",
+      "summary": "Meeting room door won't close properly",
+      "description": "The meeting room door now stops just short of the frame and doesn't latch, so the room isn't private. The closer was adjusted already and it seems to have gone the other way.",
+      "expectedKind": "joinery",
+      "state": "open",
+      "group": "G3"
+    },
+    {
+      "id": "MH-04",
+      "n": 4,
+      "floor": "L2",
+      "x": 0.065,
+      "y": 0.32,
+      "room": "2.01",
+      "tenant": "caddowe",
+      "summary": "Skirting board coming away from wall",
+      "description": "A length of skirting by the west windows has come away from the wall and there is a gap behind it. It doesn't look like it was ever fixed properly.",
+      "expectedKind": "joinery",
+      "state": "open",
+      "warrantyDefect": true
+    },
+    {
+      "id": "MH-05",
+      "n": 5,
+      "floor": "L2",
+      "x": 0.21,
+      "y": 0.448,
+      "room": "2.01",
+      "tenant": "caddowe",
+      "summary": "Clicking noise above the ceiling",
+      "description": "There is a regular clicking coming from above the ceiling in the middle of the open plan. It stops for a while and then starts again.",
+      "expectedKind": "hvac",
+      "state": "open",
+      "kindNotObvious": true
+    },
+    {
+      "id": "MH-06",
+      "n": 6,
+      "floor": "L2",
+      "x": 0.07,
+      "y": 0.864,
+      "room": "2.03",
+      "tenant": "caddowe",
+      "summary": "Window handle won't lock",
+      "description": "The handle on the corner window in our meeting room turns all the way round and the window won't lock shut.",
+      "expectedKind": "glazing",
+      "state": "done"
+    },
+    {
+      "id": "MH-07",
+      "n": 7,
+      "floor": "L2",
+      "x": 0.21,
+      "y": 0.856,
+      "room": "2.04",
+      "tenant": "caddowe",
+      "summary": "Sticky floor at the tea point",
+      "description": "Something has been spilt under the tea point counter and the floor is sticky. It needs a proper mop rather than a quick wipe.",
+      "expectedKind": "cleaning",
+      "state": "in_progress"
+    },
+    {
+      "id": "MH-08",
+      "n": 8,
+      "floor": "L2",
+      "x": 0.92,
+      "y": 0.56,
+      "room": "2.11",
+      "tenant": "orrinwell",
+      "summary": "Floor sockets dead under two desks",
+      "description": "The floor box under two desks by the east windows has no power. The other sockets nearby work fine.",
+      "expectedKind": "electrical",
+      "state": "open"
+    },
+    {
+      "id": "MH-09",
+      "n": 9,
+      "floor": "L2",
+      "x": 0.93,
+      "y": 0.232,
+      "room": "2.09",
+      "tenant": "orrinwell",
+      "summary": "Scuff marks along meeting room wall",
+      "description": "The chairs have left dark scuff marks all along the meeting room wall. Could it be touched up?",
+      "expectedKind": "decorating",
+      "state": "open"
+    },
+    {
+      "id": "MH-10",
+      "n": 10,
+      "floor": "L2",
+      "x": 0.4,
+      "y": 0.408,
+      "room": "wc",
+      "tenant": "orrinwell",
+      "summary": "Bad smell in the toilets",
+      "description": "There is a drain smell in the toilets on our floor, worst near the floor drain in the corner.",
+      "expectedKind": "plumbing",
+      "state": "open"
+    },
+    {
+      "id": "MH-11",
+      "n": 11,
+      "floor": "L3",
+      "x": 0.645,
+      "y": 0.632,
+      "room": "K3E",
+      "tenant": "halvorne",
+      "summary": "Damp patch on kitchen wall",
+      "description": "The wall behind the kitchen units has a dark damp patch near the floor. It feels cold and wet to the touch.",
+      "expectedKind": "plumbing",
+      "state": "open",
+      "group": "G1"
+    },
+    {
+      "id": "MH-12",
+      "n": 12,
+      "floor": "L3",
+      "x": 0.66,
+      "y": 0.72,
+      "room": "3.13",
+      "tenant": "halvorne",
+      "summary": "Wet carpet outside the kitchen",
+      "description": "The carpet tiles just outside the kitchen door are soaked and we have put a towel down for now. Not sure where it is coming from, possibly a leak somewhere.",
+      "expectedKind": "plumbing",
+      "state": "open",
+      "group": "G1"
+    },
+    {
+      "id": "MH-13",
+      "n": 13,
+      "floor": "L3",
+      "x": 0.655,
+      "y": 0.52,
+      "room": "K3E",
+      "tenant": "halvorne",
+      "summary": "Light out above the kitchen counter",
+      "description": "One of the lights above the kitchen counter has stopped working and that end of the kitchen is quite dark now.",
+      "expectedKind": "electrical",
+      "state": "open"
+    },
+    {
+      "id": "MH-14",
+      "n": 14,
+      "floor": "L3",
+      "x": 0.78,
+      "y": 0.864,
+      "room": "3.13",
+      "tenant": "halvorne",
+      "summary": "Window blind stuck halfway",
+      "description": "The blind on the big window in the breakout area is stuck halfway down and the cord won't move it either way.",
+      "expectedKind": "other",
+      "state": "open"
+    },
+    {
+      "id": "MH-15",
+      "n": 15,
+      "floor": "L3",
+      "x": 0.15,
+      "y": 0.24,
+      "room": "3.01",
+      "tenant": "halvorne",
+      "summary": "Board joints showing through paint",
+      "description": "The wall between the partner office and the corridor was painted at fit-out, but you can see the joints of the boards through the paint.",
+      "expectedKind": "decorating",
+      "state": "open",
+      "warrantyDefect": true
+    },
+    {
+      "id": "MH-16",
+      "n": 16,
+      "floor": "L3",
+      "x": 0.065,
+      "y": 0.52,
+      "room": "3.07",
+      "tenant": "halvorne",
+      "summary": "Water on the window sill after rain",
+      "description": "When it rains hard there is water sitting on the inside of the window sill by the desks on the west side. Papers left there got wet.",
+      "expectedKind": "glazing",
+      "state": "open",
+      "kindNotObvious": true
+    },
+    {
+      "id": "MH-17",
+      "n": 17,
+      "floor": "L3",
+      "x": 0.44,
+      "y": 0.72,
+      "room": "3.10",
+      "tenant": "halvorne",
+      "summary": "Card reader not reading passes",
+      "description": "The card reader at our reception entrance only works on the third or fourth try, so visitors are left waiting at the door.",
+      "expectedKind": "other",
+      "state": "in_progress",
+      "kindNotObvious": true
+    },
+    {
+      "id": "MH-18",
+      "n": 18,
+      "floor": "L3",
+      "x": 0.19,
+      "y": 0.72,
+      "room": "3.08",
+      "tenant": "halvorne",
+      "summary": "Cracked glass panel by meeting room door",
+      "description": "One of the glass panels next to the meeting room door has a long crack across it. We have taped over it for now.",
+      "expectedKind": "glazing",
+      "state": "in_progress"
+    },
+    {
+      "id": "MH-19",
+      "n": 19,
+      "floor": "L3",
+      "x": 0.915,
+      "y": 0.64,
+      "room": "3.12",
+      "tenant": "halvorne",
+      "summary": "Stain on the carpet by the east windows",
+      "description": "Someone spilt a drink by the desks near the east windows and it has left a large stain on the carpet.",
+      "expectedKind": "cleaning",
+      "state": "done"
+    },
+    {
+      "id": "MH-20",
+      "n": 20,
+      "floor": "L4",
+      "x": 0.645,
+      "y": 0.644,
+      "room": "4.06",
+      "tenant": "velmarsh",
+      "summary": "Musty smell in the store room",
+      "description": "The store room off the kitchen smells musty and the boxes on the bottom shelf have gone soft.",
+      "expectedKind": "plumbing",
+      "state": "open",
+      "group": "G1"
+    },
+    {
+      "id": "MH-21",
+      "n": 21,
+      "floor": "L4",
+      "x": 0.65,
+      "y": 0.552,
+      "room": "K4E",
+      "tenant": "velmarsh",
+      "summary": "Paint bubbling on kitchen wall",
+      "description": "The paint low down on the kitchen wall has bubbled up and flakes off when you touch it.",
+      "expectedKind": "plumbing",
+      "state": "open",
+      "group": "G1"
+    },
+    {
+      "id": "MH-22",
+      "n": 22,
+      "floor": "L4",
+      "x": 0.1,
+      "y": 0.608,
+      "room": "4.01",
+      "tenant": "velmarsh",
+      "summary": "Studio too warm in the afternoon",
+      "description": "The south-west corner of the studio gets stuffy and warm every afternoon, even with the air conditioning on.",
+      "expectedKind": "hvac",
+      "state": "open",
+      "group": "G2"
+    },
+    {
+      "id": "MH-23",
+      "n": 23,
+      "floor": "L4",
+      "x": 0.11,
+      "y": 0.72,
+      "room": "4.07",
+      "tenant": "velmarsh",
+      "summary": "Edit suite too hot even with blinds down",
+      "description": "We keep the blinds down all day in the edit suite and it is still too hot to work in there. Is the cooling actually reaching this room?",
+      "expectedKind": "hvac",
+      "state": "open",
+      "group": "G2"
+    },
+    {
+      "id": "MH-24",
+      "n": 24,
+      "floor": "L4",
+      "x": 0.2,
+      "y": 0.72,
+      "room": "4.08",
+      "tenant": "velmarsh",
+      "summary": "Air conditioning not cooling meeting room",
+      "description": "The unit in the meeting room is blowing but the air coming out is not cold. The room gets uncomfortable within half an hour.",
+      "expectedKind": "hvac",
+      "state": "open",
+      "group": "G2"
+    },
+    {
+      "id": "MH-25",
+      "n": 25,
+      "floor": "L4",
+      "x": 0.93,
+      "y": 0.12,
+      "room": "4.04",
+      "tenant": "velmarsh",
+      "summary": "Faint burning smell in the workshop",
+      "description": "There is a faint burning smell near the ceiling at the far end of the workshop. Nothing is plugged in on that side of the room.",
+      "expectedKind": "electrical",
+      "state": "open",
+      "kindNotObvious": true
+    },
+    {
+      "id": "MH-26",
+      "n": 26,
+      "floor": "L4",
+      "x": 0.6,
+      "y": 0.32,
+      "room": "corridor",
+      "tenant": "velmarsh",
+      "summary": "Corridor light flickering",
+      "description": "The light in the corridor outside the director's office keeps flickering on and off and is giving people headaches.",
+      "expectedKind": "electrical",
+      "state": "in_progress"
+    },
+    {
+      "id": "MH-27",
+      "n": 27,
+      "floor": "L4",
+      "x": 0.4,
+      "y": 0.408,
+      "room": "wc",
+      "tenant": "velmarsh",
+      "summary": "Toilet keeps running",
+      "description": "The end toilet in the WC keeps running after it is flushed and doesn't stop on its own.",
+      "expectedKind": "plumbing",
+      "state": "done"
+    },
+    {
+      "id": "MH-28",
+      "n": 28,
+      "floor": "L4",
+      "x": 0.4,
+      "y": 0.848,
+      "room": "4.09",
+      "tenant": "velmarsh",
+      "summary": "Coat cupboard door dropped on its hinge",
+      "description": "The coat cupboard door in reception has dropped on its hinge and scrapes the floor. It has been like this since we moved in.",
+      "expectedKind": "joinery",
+      "state": "open",
+      "warrantyDefect": true
+    },
+    {
+      "id": "MH-29",
+      "n": 29,
+      "floor": "L4",
+      "x": 0.67,
+      "y": 0.232,
+      "room": "4.03",
+      "tenant": "velmarsh",
+      "summary": "Crack in plaster above office door",
+      "description": "A crack has appeared in the plaster above the door frame of the director's office and it is getting longer.",
+      "expectedKind": "decorating",
+      "state": "open",
+      "warrantyDefect": true
+    },
+    {
+      "id": "MH-30",
+      "n": 30,
+      "floor": "L4",
+      "x": 0.85,
+      "y": 0.864,
+      "room": "4.12",
+      "tenant": "velmarsh",
+      "summary": "Library window sills not being cleaned",
+      "description": "The window sills in the library are dusty and have dead flies along them. They seem to be missed on every clean.",
+      "expectedKind": "cleaning",
+      "state": "open"
+    }
+  ]
+}

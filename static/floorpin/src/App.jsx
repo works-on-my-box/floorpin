@@ -4,6 +4,7 @@ import { call, flag, openIssue, planUrl } from './api.js';
 import PlanView from './PlanView.jsx';
 import AddFloorForm from './AddFloorForm.jsx';
 import { EmptyPlanArt, PinGlyph, PlusIcon } from './icons.jsx';
+import { useSample, SampleStatus, SampleOffer, PageMenu, RemoveSampleDialog } from './Sample.jsx';
 import { splitByPin, filterPins, countByStatus, replacePin, makePin, STATUS_LABELS } from '../../../src/logic.js';
 
 const MAX_PAGES = 20; // до 2000 открытых заявок
@@ -23,6 +24,9 @@ export default function App({ ctx }) {
   const [loadError, setLoadError] = useState('');
   const [building, setBuilding] = useState(null);
   const [canEdit, setCanEdit] = useState(false);
+  const [canSample, setCanSample] = useState(false);
+  const [sampleInfo, setSampleInfo] = useState(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [rows, setRows] = useState([]);
   const [issues, setIssues] = useState({ state: 'loading', more: false, error: '' });
   const [floorId, setFloorId] = useState(null);
@@ -53,13 +57,25 @@ export default function App({ ctx }) {
     }
   }, []);
 
-  const load = useCallback(async () => {
-    setPhase('loading');
+  const sample = useSample({
+    onFinished: (job, summary) => {
+      // после загрузки — первый этаж примера; после уборки — как было запомнено
+      const first = job.op === 'load' && job.state === 'done' && summary && summary.firstFloor;
+      if (first) remembered.set(floorMemo, first);
+      load(true);
+    },
+  });
+
+  const load = useCallback(async (quiet) => {
+    if (!quiet) setPhase('loading');
     loadIssues();
     try {
       const r = await call('getBuilding');
       setBuilding(r.building);
       setCanEdit(!!r.canEdit);
+      setCanSample(!!r.canSample);
+      setSampleInfo(r.sample);
+      sample.track(r.job);
       const floors = r.building.floors;
       const memo = remembered.get(floorMemo);
       setFloorId((floors.find((f) => f.id === memo) || floors[0] || {}).id || null);
@@ -71,6 +87,17 @@ export default function App({ ctx }) {
   }, [floorMemo, loadIssues]);
 
   useEffect(() => { load(); }, [load]);
+
+  const sampleLoaded = !!sampleInfo;
+  const sampleBar = (
+    <SampleStatus sample={sample} canSample={canSample} onRemove={() => setConfirmRemove(true)} />
+  );
+  const removeDialog = (
+    <RemoveSampleDialog
+      open={confirmRemove} onCancel={() => setConfirmRemove(false)}
+      onConfirm={() => { setConfirmRemove(false); sample.remove(); }}
+    />
+  );
 
   const floors = building ? building.floors : [];
   const floor = floors.find((f) => f.id === floorId) || null;
@@ -152,10 +179,13 @@ export default function App({ ctx }) {
   if (!floors.length) {
     return (
       <div className="fp-app">
+        {sampleBar}
+        {removeDialog}
         <div className="fp-empty">
           <EmptyPlanArt />
           <h2 className="fp-empty-title">Add your first floor</h2>
           <p className="fp-empty-text">Upload a floor plan and name the floor. Open requests in this project can then be pinned to the spot where the problem is.</p>
+          {canSample && !sample.busy && <SampleOffer sample={sample} />}
           {canEdit
             ? <div className="fp-empty-form"><AddFloorForm suggestedName="" onAdded={floorAdded} /></div>
             : <p className="fp-subtle">Someone who can edit requests in this project can add the first floor.</p>}
@@ -189,10 +219,15 @@ export default function App({ ctx }) {
           </div>
           {/* здесь встанут фильтры «вид работ» и «подрядчик» */}
         </div>
-        {canEdit && (
-          <button type="button" className="fp-btn" onClick={() => setAdding(true)}><PlusIcon />Add floor</button>
-        )}
+        <div className="fp-actions">
+          {canEdit && (
+            <button type="button" className="fp-btn" onClick={() => setAdding(true)}><PlusIcon />Add floor</button>
+          )}
+          {canSample && <PageMenu loaded={sampleLoaded} sample={sample} onRemove={() => setConfirmRemove(true)} />}
+        </div>
       </div>
+
+      {sampleBar}
 
       {placing && (
         <div className="fp-banner" role="status">
@@ -267,6 +302,7 @@ export default function App({ ctx }) {
       </div>
 
       <AddFloorDialog open={adding} onClose={() => setAdding(false)} onAdded={floorAdded} />
+      {removeDialog}
     </div>
   );
 }

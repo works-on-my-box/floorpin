@@ -1,7 +1,7 @@
 // Вызовы Jira REST для Floorpin. asUser — от имени того, кто открыл страницу (права Jira работают как обычно);
 // asApp — только для служебной заявки с планами (создать, приложить картинку, отдать её байты).
 import api, { route } from '@forge/api';
-import { PIN_KEY, FORM_PIN_KEY, PLANS_SUMMARY, PAGE_SIZE, openIssuesJql } from './logic';
+import { PIN_KEY, FORM_PIN_KEY, PLANS_SUMMARY, PAGE_SIZE, openIssuesJql } from './logic.js';
 
 // Ошибка с кодом для интерфейса и коротким ответом Jira для отладки (журнал Forge опаздывает).
 export class AppError extends Error {
@@ -12,7 +12,7 @@ export class AppError extends Error {
   }
 }
 
-async function call(who, path, opts = {}) {
+export async function call(who, path, opts = {}) {
   const res = await who.requestJira(path, {
     ...opts,
     headers: { Accept: 'application/json', ...(opts.json !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(opts.headers || {}) },
@@ -28,12 +28,28 @@ async function call(who, path, opts = {}) {
     `Jira answered ${res.status}.`, { status: res.status, body: text });
 }
 
-// Права пользователя в проекте: смотреть, править заявки, прикладывать файлы.
+// Права пользователя в проекте: смотреть, править заявки, администрировать проект (пример здания).
 export async function myProjectPermissions(projectId) {
   const j = await call(api.asUser(),
-    route`/rest/api/3/mypermissions?projectId=${projectId}&permissions=BROWSE_PROJECTS,EDIT_ISSUES`);
+    route`/rest/api/3/mypermissions?projectId=${projectId}&permissions=BROWSE_PROJECTS,EDIT_ISSUES,ADMINISTER_PROJECTS`);
   const has = (p) => !!(j && j.permissions && j.permissions[p] && j.permissions[p].havePermission);
-  return { browse: has('BROWSE_PROJECTS'), edit: has('EDIT_ISSUES') };
+  return { browse: has('BROWSE_PROJECTS'), edit: has('EDIT_ISSUES'), admin: has('ADMINISTER_PROJECTS') };
+}
+
+// Проект Jira Service Management? (кнопка примера есть только там)
+export async function isServiceProject(projectId) {
+  const p = await call(api.asUser(), route`/rest/api/3/project/${projectId}`);
+  return !!p && p.projectTypeKey === 'service_desk';
+}
+
+// Заявки по ключам, без поиска (на свежем сайте поиск первые минуты не видит заявок JSM) — от имени пользователя.
+export async function issuesByKeys(keys) {
+  if (!keys.length) return [];
+  const j = await call(api.asUser(), route`/rest/api/3/issue/bulkfetch`, {
+    method: 'POST',
+    json: { issueIdsOrKeys: keys.slice(0, 100), fields: ['summary', 'status'], properties: [PIN_KEY, FORM_PIN_KEY] },
+  });
+  return (j && j.issues) || [];
 }
 
 // Страница открытых заявок проекта от имени пользователя, с булавками.
@@ -66,12 +82,12 @@ export async function putPin(issueKey, pin) {
 }
 
 // Служебная заявка для картинок планов: тип «Task», если он есть в проекте, иначе первый не-подзадачный тип.
-export async function createPlansIssue(projectId) {
-  const p = await call(api.asApp(), route`/rest/api/3/project/${projectId}`);
+export async function createPlansIssue(projectId, who = api.asApp()) {
+  const p = await call(who, route`/rest/api/3/project/${projectId}`);
   const types = (p.issueTypes || []).filter((t) => !t.subtask);
   const type = types.find((t) => t.name === 'Task') || types[0];
   if (!type) throw new AppError('jira', 'This project has no issue type for the floor plans.');
-  const created = await call(api.asApp(), route`/rest/api/3/issue`, {
+  const created = await call(who, route`/rest/api/3/issue`, {
     method: 'POST',
     json: {
       fields: {
@@ -92,7 +108,7 @@ export async function createPlansIssue(projectId) {
   return created.key;
 }
 
-export async function attachPlan(issueKey, { fileName, mime, bytes }) {
+export async function attachPlan(issueKey, { fileName, mime, bytes }, who = api.asApp()) {
   const boundary = `----floorpin${Date.now()}`;
   const safeName = fileName.replace(/[^\w.\- ]/g, '_');
   const body = Buffer.concat([
@@ -100,7 +116,7 @@ export async function attachPlan(issueKey, { fileName, mime, bytes }) {
     bytes,
     Buffer.from(`\r\n--${boundary}--\r\n`),
   ]);
-  const j = await call(api.asApp(), route`/rest/api/3/issue/${issueKey}/attachments`, {
+  const j = await call(who, route`/rest/api/3/issue/${issueKey}/attachments`, {
     method: 'POST',
     body,
     headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}`, 'X-Atlassian-Token': 'no-check' },

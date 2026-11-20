@@ -9,8 +9,10 @@ import {
 } from './logic';
 import {
   AppError, myProjectPermissions, searchOpenIssues, issueInProject, putPin, createPlansIssue, attachPlan, planBytes,
-  portalProjectForUser, requestForUser, issuePinState, putPinAsApp,
+  portalProjectForUser, requestForUser, issuePinState, putPinAsApp, isServiceProject, issuesByKeys,
 } from './jira';
+import { sampleKey, sampleSummary, mergeRows, ALREADY_LOADED } from './sample';
+import { startJob, currentJob, runJob } from './sample-run';
 
 // Модули портала (manifest.yml).
 const PORTAL_CREATE = 'floorpin-portal-create';
@@ -35,6 +37,14 @@ async function requireAccess(projectId, needEdit) {
   return perms;
 }
 
+// Пример здания ставит и убирает администратор проекта (он создаёт организации сайта) — только в проекте JSM.
+async function requireSampleRights(projectId) {
+  const [perms, service] = await Promise.all([myProjectPermissions(projectId), isServiceProject(projectId)]);
+  if (!perms.browse) throw new AppError('no-access', 'You do not have access to this project.');
+  if (!perms.admin) throw new AppError('no-admin', 'Only a project administrator can load or remove the sample building.');
+  if (!service) throw new AppError('not-service', 'The sample building needs a Jira Service Management project.');
+}
+
 const define = (name, fn) => resolver.define(name, async (req) => {
   const t0 = Date.now();
   try {
@@ -45,11 +55,20 @@ const define = (name, fn) => resolver.define(name, async (req) => {
   }
 });
 
-// Здание проекта и право менять его.
+// Здание проекта, права и состояние примера.
 define('getBuilding', async (req) => {
   const projectId = projectOf(req);
-  const [perms, building] = await Promise.all([requireAccess(projectId, false), loadBuilding(projectId)]);
-  return { building, canEdit: perms.edit };
+  const [perms, building, service, record, job] = await Promise.all([
+    requireAccess(projectId, false), loadBuilding(projectId), isServiceProject(projectId),
+    kvs.get(sampleKey(projectId)), currentJob(projectId),
+  ]);
+  return {
+    building,
+    canEdit: perms.edit,
+    canSample: perms.admin && service,
+    sample: sampleSummary(record),
+    job: job && (job.state === 'queued' || job.state === 'running') ? job : null,
+  };
 });
 
 // Новый этаж: картинка (base64, уже уменьшенная в браузере) — вложением служебной заявки, запись этажа — в здание.
@@ -92,13 +111,51 @@ define('planImage', async (req) => {
   return { mime, bytes: buf.length, data: buf.toString('base64') };
 });
 
-// Открытые заявки проекта (страница до 100) с булавками — от имени пользователя.
+// Открытые заявки проекта (страница до 100) с булавками — от имени пользователя. На первой странице к поиску
+// добавляются заявки примера, прочитанные по ключам: поиск на свежем сайте их первые минуты не видит.
 define('listIssues', async (req) => {
   const projectId = projectOf(req);
   const token = req.payload && typeof req.payload.nextPageToken === 'string' ? req.payload.nextPageToken : undefined;
-  const [building, page] = await Promise.all([loadBuilding(projectId), searchOpenIssues(projectId, token)]);
-  const issues = (page.issues || []).filter((i) => i.key !== building.plansIssue).map(toIssueRow);
+  const [building, page, record] = await Promise.all([
+    loadBuilding(projectId), searchOpenIssues(projectId, token), token ? null : kvs.get(sampleKey(projectId)),
+  ]);
+  const sampleKeys = ((record && record.issues) || []).filter(Boolean);
+  const byKey = sampleKeys.length ? (await issuesByKeys(sampleKeys)).map(toIssueRow).filter((r) => r.status.group !== 'done') : [];
+  const found = (page.issues || []).map(toIssueRow);
+  const issues = mergeRows(found, byKey).filter((r) => r.key !== building.plansIssue);
   return { issues, nextPageToken: page.isLast === false && page.nextPageToken ? page.nextPageToken : null };
+});
+
+// ——— Пример здания «Marrowby House» ———
+// Нажатие ставит работу в очередь и сразу отвечает; повторное нажатие во время работы отдаёт ту же работу.
+define('loadSample', async (req) => {
+  const projectId = projectOf(req);
+  await requireSampleRights(projectId);
+  const record = await kvs.get(sampleKey(projectId));
+  if (record && record.state === 'loaded') return { already: true, message: ALREADY_LOADED, sample: sampleSummary(record) };
+  if (record && record.state === 'removing') {
+    return { job: await currentJob(projectId) || null, message: 'The sample is being removed.' };
+  }
+  const started = await startJob(projectId, 'load');
+  return { job: await currentJob(projectId, started.jobId) };
+});
+
+define('removeSample', async (req) => {
+  const projectId = projectOf(req);
+  await requireSampleRights(projectId);
+  const record = await kvs.get(sampleKey(projectId));
+  if (!record) return { none: true, message: 'There is no sample to remove.' };
+  const started = await startJob(projectId, 'remove');
+  return { job: await currentJob(projectId, started.jobId) };
+});
+
+// Ход работы примера (страница спрашивает раз в секунду).
+define('sampleStatus', async (req) => {
+  const projectId = projectOf(req);
+  await requireAccess(projectId, false);
+  const jobId = req.payload && typeof req.payload.jobId === 'string' ? req.payload.jobId : undefined;
+  const [job, record] = await Promise.all([currentJob(projectId, jobId), kvs.get(sampleKey(projectId))]);
+  return { job, sample: sampleSummary(record) };
 });
 
 // Поставить или перенести булавку заявки.
@@ -179,6 +236,11 @@ define('portalRequest', async (req) => {
 });
 
 export const handler = resolver.getDefinitions();
+
+// Потребитель очереди примера (manifest: consumer floorpin-sample-consumer).
+export async function sampleWorker(event) {
+  await runJob((event && (event.body || (event.payload && event.payload.body))) || event);
+}
 
 // ——— Событие «заявка создана» ———
 // Булавка с формы портала лежит в свойстве с ключом-UUID приложения; переносим её в floorpin.pin.

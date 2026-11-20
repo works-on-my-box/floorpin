@@ -278,6 +278,48 @@ html[data-color-mode="dark"] .fp-plan img { filter: brightness(0.92); }
 .fp-dialog::backdrop { background: var(--ds-blanket, rgba(9, 30, 66, 0.48)); }
 .fp-dialog-title { margin-bottom: 16px; font-size: 20px; line-height: 24px; font-weight: 600; }
 
+/* Пример здания: предложение в пустом состоянии, ход работы, итог, меню страницы */
+.fp-btn--danger { background: var(--ds-background-danger-bold, #C9372C); color: var(--ds-text-inverse, #FFFFFF); }
+.fp-btn--danger:hover { background: var(--ds-background-danger-bold-hovered, #AE2E24); }
+.fp-btn--danger:active { background: var(--ds-background-danger-bold-pressed, #5D1F1A); }
+.fp-actions { display: flex; align-items: center; gap: 8px; }
+.fp-sample-offer {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px;
+  width: 100%; margin-top: 24px; padding: 16px 20px; text-align: left;
+  border: 1px solid var(--ds-border, #091E4224); border-radius: var(--fp-radius-card);
+  background: var(--ds-background-information, #E9F2FF);
+}
+.fp-sample-offer > div { flex: 1 1 240px; min-width: 0; }
+.fp-sample-offer-title { font-weight: 600; color: var(--ds-text, #172B4D); }
+.fp-sample-status {
+  display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; padding: 12px;
+  border-radius: var(--fp-radius); background: var(--ds-background-information, #E9F2FF); color: var(--ds-text, #172B4D);
+}
+.fp-sample-status--done { background: var(--ds-background-success, #DCFFF1); }
+.fp-sample-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.fp-sample-note { color: var(--ds-text-subtle, #44546F); }
+.fp-sample-close { margin-left: auto; }
+.fp-progress { height: 6px; border-radius: 3px; overflow: hidden; background: var(--ds-background-neutral, #091E420F); }
+.fp-progress-bar { height: 100%; background: var(--ds-background-brand-bold, #0C66E4); transition: width 0.3s ease-out; }
+.fp-sample-error { margin-bottom: 12px; }
+.fp-sample-detail { font-size: 12px; line-height: 16px; word-break: break-word; }
+.fp-menu { position: relative; }
+.fp-menu-button { width: 32px; padding: 0; }
+.fp-menu-list {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; min-width: 200px; padding: 4px 0;
+  border-radius: var(--fp-radius); background: var(--ds-surface-overlay, #FFFFFF);
+  box-shadow: var(--ds-shadow-overlay, 0 8px 12px #091E4226, 0 0 1px #091E424F);
+}
+.fp-menu-item {
+  display: block; width: 100%; padding: 8px 16px; border: 0; background: transparent; text-align: left;
+  color: var(--ds-text, #172B4D); cursor: pointer;
+}
+.fp-menu-item:hover { background: var(--ds-background-neutral-subtle-hovered, #091E420F); }
+.fp-menu-item:focus-visible { outline: 2px solid var(--ds-border-focused, #388BFF); outline-offset: -2px; }
+.fp-menu-item:disabled { color: var(--ds-text-disabled, #091E424F); cursor: not-allowed; }
+.fp-dialog-actions { margin-top: 24px; }
+@media (prefers-reduced-motion: reduce) { .fp-progress-bar { transition: none; } }
+
 /* Узкий экран */
 @media (max-width: 480px) {
   .fp-toolbar { gap: 8px; }
