@@ -12,7 +12,9 @@
     "@forge/api": "8.5.0",
     "@forge/bridge": "7.3.0",
     "@forge/events": "3.0.10",
+    "@forge/feature-flags": "2.0.10",
     "@forge/kvs": "2.1.2",
+    "@forge/llm": "1.0.10",
     "@forge/resolver": "2.0.2",
     "react": "18.3.1",
     "react-dom": "18.3.1"

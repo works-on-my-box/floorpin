@@ -8,6 +8,7 @@ import { Queue } from '@forge/events';
 import { readFileSync } from 'node:fs';
 import { buildingKey, normalizeBuilding } from './logic.js';
 import { AppError, call, createPlansIssue, attachPlan } from './jira.js';
+import { runCheck, checkLines, NOTE } from './analysis.js';
 import {
   sampleKey, lockKey, jobKey, requestTypeChoice, isSimpleRequestType, serviceFieldIds, orgActions, withSample,
   withoutSample, issueUpdate, bulkKeys, bulkErrorText, stepToward, MAX_TRANSITION_STEPS, loadTotal, statefulIssues,
@@ -17,7 +18,10 @@ import {
 
 export const QUEUE_KEY = 'floorpin-sample';
 // Платформа — через env: тест подставляет сюда Jira, хранилище и очередь в памяти (test/sample-run.test.mjs).
-export const env = { app: () => api.asApp(), user: () => api.asUser(), kvs, queue: new Queue({ key: QUEUE_KEY }), readFile: readFileSync, now: () => Date.now() };
+export const env = {
+  app: () => api.asApp(), user: () => api.asUser(), kvs, queue: new Queue({ key: QUEUE_KEY }), readFile: readFileSync, now: () => Date.now(),
+  check: (projectId, opts) => runCheck(projectId, opts), // the check of the requests by the model (src/analysis.js)
+};
 const SLICE_MS = 100000; // одно сообщение работает не дольше ≈100 с (предел функции — 300 с), дальше — следующим сообщением
 const LOCK_TTL = { value: 20, unit: 'MINUTES' };
 
@@ -38,7 +42,8 @@ async function saveJob(job, patch) {
 
 // ——— Постановка в очередь ———
 // Одна работа на проект: замок с FAIL_IF_EXISTS; второе нажатие получает ту же работу, а не новую.
-export async function startJob(projectId, op) {
+// extra goes with the job's messages: site (the platform's context of the person who pressed) and again.
+export async function startJob(projectId, op, extra = {}) {
   const id = `${op}-${projectId}-${env.now()}`;
   try {
     await env.kvs.set(lockKey(projectId), { jobId: id, op, at: env.now() }, { keyPolicy: 'FAIL_IF_EXISTS', ttl: LOCK_TTL });
@@ -50,7 +55,7 @@ export async function startJob(projectId, op) {
   const job = { id, op, projectId: String(projectId), state: 'queued', done: 0, total: 1, note: 'Waiting to start', lines: [], started: env.now(), phases: {} };
   await env.kvs.set(jobKey(id), job);
   try {
-    await env.queue.push({ body: { op, projectId: String(projectId), jobId: id } });
+    await env.queue.push({ body: { ...extra, op, projectId: String(projectId), jobId: id } });
   } catch (e) {
     await env.kvs.delete(lockKey(projectId));
     await saveJob(job, { state: 'failed', note: 'The job could not be queued.' });
@@ -65,11 +70,13 @@ export async function currentJob(projectId, jobId) {
   if (!id) return null;
   const job = await env.kvs.get(jobKey(id));
   if (!job || job.projectId !== String(projectId)) return null;
-  const { id: jid, op, state, done, total, note, lines, ms, error, phases, userStep, counts } = job;
-  return { id: jid, op, state, done, total, note, lines, ms, error, phases, userStep: !!userStep, counts: counts || null };
+  const { id: jid, op, state, done, total, note, lines, ms, error, phases, userStep, counts, checked } = job;
+  return { id: jid, op, state, done, total, note, lines, ms, error, phases, userStep: !!userStep, counts: counts || null, checked: checked || null };
 }
 
 // ——— Потребитель очереди ———
+const DONE_NOTE = { remove: 'Sample removed', load: 'Sample loaded', check: 'Checked' };
+
 export async function runJob(body) {
   const { op, projectId, jobId } = body || {};
   if (!jobId || !projectId) return;
@@ -79,12 +86,18 @@ export async function runJob(body) {
   let finished = false;
   try {
     if (job.state === 'queued') await saveJob(job, { state: 'running' });
-    finished = op === 'remove' ? await removeSample(String(projectId), job, deadline) : await loadSample(String(projectId), job, deadline);
+    if (op === 'check') finished = await checkStep(String(projectId), job, body, 0);
+    else if (op === 'remove') finished = await removeSample(String(projectId), job, deadline);
+    else {
+      finished = await loadSample(String(projectId), job, deadline);
+      // the last step of a load: the model reads the requests (a failed check does not fail the load)
+      if (finished && job.loadedNow && !job.checked) await checkStep(String(projectId), job, body, job.total);
+    }
     if (finished) {
-      await saveJob(job, { state: 'done', done: job.total, note: op === 'remove' ? 'Sample removed' : 'Sample loaded', ms: env.now() - job.started });
+      await saveJob(job, { state: 'done', done: job.total, note: DONE_NOTE[op] || DONE_NOTE.load, ms: env.now() - job.started });
     } else {
       await saveJob(job, {});
-      await env.queue.push({ body: { op, projectId: String(projectId), jobId } }); // продолжение
+      await env.queue.push({ body: { ...body, op, projectId: String(projectId), jobId } }); // продолжение
     }
   } catch (e) {
     finished = true;
@@ -102,6 +115,22 @@ export async function runJob(body) {
       if (lock && lock.jobId === jobId) await env.kvs.delete(lockKey(projectId));
     }
   }
+}
+
+// The check of the requests by the model, as a job of its own or as the last step of a load (base: the steps of the
+// load before it). It runs whole in one message: a check takes seconds.
+async function checkStep(projectId, job, body, base) {
+  const progress = (i, n) => saveJob(job, { total: base + n, done: base + i, note: NOTE(i, n) });
+  let result;
+  try {
+    result = await timed(job, 'check', () => env.check(projectId, { site: body.site || {}, again: body.again || null, progress }));
+  } catch (e) {
+    console.error(`[floorpin] check ${projectId}: ${e && e.message}`, e && e.detail ? JSON.stringify(e.detail).slice(0, 600) : '');
+    result = { errors: 1, failed: true };
+  }
+  job.checked = { calls: result.calls || 0, hints: result.hints || 0, kinds: result.kinds || 0, refused: result.refused || null, nothing: !!result.nothing };
+  job.lines.push(...(result.failed ? ['The model suggestions could not be checked. Try again later.'] : checkLines(result)));
+  return true;
 }
 
 // Время шага складывается в job.phases (мс) — для отчёта о том, что сколько длится.
@@ -297,6 +326,7 @@ async function loadSample(projectId, job, deadline) {
   rec.at = new Date().toISOString();
   await save();
   job.counts = loadCounts(d, rec);
+  job.loadedNow = true;
   return true;
 }
 

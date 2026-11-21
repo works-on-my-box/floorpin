@@ -6,6 +6,7 @@ import { nearestLabel, pinOf, toIssueRow } from './logic.js';
 
 export const KIND_KEY = 'floorpin.kind';
 export const JOB_KEY = 'floorpin.job';
+export const HINT_KEY = 'floorpin.hint';
 
 export const KINDS = ['plumbing', 'electrical', 'hvac', 'joinery', 'decorating', 'glazing', 'cleaning', 'other'];
 export const KIND_LABELS = {
@@ -99,10 +100,29 @@ export function adfText(doc, max = TEXT_MAX) {
 }
 
 // ——— Properties ———
-// floorpin.kind: {v:1, kind, by, at}; anything else — null.
+// floorpin.kind: {v:1, kind, by, at, unsure?}; anything else — null. unsure: the model's closest guess when the text
+// did not let it choose (kept only for a kind by the model).
 export function readKind(value) {
   if (!isObj(value) || value.v !== 1 || !KINDS.includes(value.kind) || !KIND_BY.includes(value.by)) return null;
-  return { v: 1, kind: value.kind, by: value.by, at: typeof value.at === 'string' ? value.at : null };
+  const kind = { v: 1, kind: value.kind, by: value.by, at: typeof value.at === 'string' ? value.at : null };
+  if (value.by === 'model' && value.unsure === true) kind.unsure = true;
+  return kind;
+}
+
+const strings = (list) => Array.isArray(list) && list.every((k) => typeof k === 'string');
+
+// floorpin.hint of the anchor request of a group: {v:1, at, group:[keys], kind, cause, basis:[{key, quote}],
+// notIncluded:[{key, reason}], by:'model', model}; anything else — null.
+export function readHint(value) {
+  if (!isObj(value) || value.v !== 1 || value.by !== 'model' || !KINDS.includes(value.kind)) return null;
+  if (!strings(value.group) || value.group.length < GROUP_MIN || typeof value.cause !== 'string' || !value.cause) return null;
+  const basis = Array.isArray(value.basis) ? value.basis.filter((b) => isObj(b) && typeof b.key === 'string' && typeof b.quote === 'string') : [];
+  const notIncluded = Array.isArray(value.notIncluded) ? value.notIncluded.filter((n) => isObj(n) && typeof n.key === 'string' && typeof n.reason === 'string') : [];
+  return {
+    v: 1, at: typeof value.at === 'string' ? value.at : null, group: [...value.group], kind: value.kind, cause: value.cause,
+    basis: basis.map(({ key, quote }) => ({ key, quote })), notIncluded: notIncluded.map(({ key, reason }) => ({ key, reason })),
+    by: 'model', model: typeof value.model === 'string' ? value.model : null,
+  };
 }
 
 export const makeKind = (kind, at) => ({ v: 1, kind, by: 'user', at });
@@ -127,9 +147,11 @@ export function makeJob({ orgId, lead, repeatOf, at }) {
   return job;
 }
 
-// The kind a request is treated as: set in floorpin.kind (by a person or, later, the model), otherwise by keywords
-// (computed on the fly, never written back).
+// The kind a request is treated as: set in floorpin.kind (by a person or by the model), otherwise by keywords
+// (computed on the fly, never written back). A kind the model was not sure of is no kind: it goes into no group and
+// picks no firm; guess is what the model leaned to.
 export function effectiveKind(row) {
+  if (row && row.kind && row.kind.unsure && KINDS.includes(row.kind.kind)) return { kind: null, by: 'model', unsure: true, guess: row.kind.kind };
   if (row && row.kind && KINDS.includes(row.kind.kind)) return { kind: row.kind.kind, by: row.kind.by };
   if (row && row.words && row.words.kind) return { kind: row.words.kind, by: 'words', words: row.words.words };
   return { kind: null, by: null };
@@ -140,7 +162,10 @@ export function toPlanRow(issue) {
   const row = toIssueRow(issue);
   const props = (issue && issue.properties) || {};
   const f = (issue && issue.fields) || {};
-  return { ...row, kind: readKind(props[KIND_KEY]), job: readJob(props[JOB_KEY]), words: kindByWords(row.summary, adfText(f.description)) };
+  return {
+    ...row, kind: readKind(props[KIND_KEY]), job: readJob(props[JOB_KEY]), hint: readHint(props[HINT_KEY]),
+    words: kindByWords(row.summary, adfText(f.description)),
+  };
 }
 
 // ——— Keys ———

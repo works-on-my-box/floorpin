@@ -176,11 +176,19 @@ let world;
 let pushed;
 let clock;
 let runs;
+let checks; // calls of the check of the requests by the model (src/analysis.js is tested on its own)
 beforeEach(() => {
   world = fakeJira();
   pushed = [];
   runs = 0;
+  checks = [];
   clock = 1_800_000_000_000;
+  env.check = async (projectId, opts) => {
+    checks.push({ projectId, site: opts.site, again: opts.again });
+    await opts.progress(0, 3);
+    await opts.progress(3, 3);
+    return { calls: 3, cost: 35000, places: 2, requests: 18, hints: 2, kinds: 26, errors: 0, writeErrors: [] };
+  };
   env.app = () => world.who;
   env.user = () => world.user;
   env.kvs = fakeKvs();
@@ -203,8 +211,10 @@ const snapshot = () => ({
   building: env.kvs.m.get(buildingKey(P)),
 });
 
+const SITE = { cloudId: 'site-1', installContext: 'ari:cloud:jira::site/site-1', environmentId: 'env-1', environmentType: 'DEVELOPMENT' };
+
 async function load() {
-  const { jobId } = await startJob(P, 'load');
+  const { jobId } = await startJob(P, 'load', { site: SITE });
   await drain();
   return currentJob(P, jobId);
 }
@@ -246,7 +256,30 @@ test('load: steps in order, three floors, ten organizations, 30 pinned requests,
   assert.equal(world.s.issues.get(rec.issues[6]).fields.status, 'In Progress', 'MH-07 is in progress');
   assert.deepEqual(job.lines, []);
   assert.deepEqual(job.counts, { requests: 30, open: 26, done: 4 }, 'the page says: 30 requests, 26 open, 4 already done');
-  assert.ok(['setup', 'orgs', 'floors', 'requests', 'states'].every((k) => k in job.phases));
+  assert.ok(['setup', 'orgs', 'floors', 'requests', 'states', 'check'].every((k) => k in job.phases));
+  // the last step: the model reads the requests, with the site of the person who pressed; its calls count in the bar
+  assert.deepEqual(checks, [{ projectId: P, site: SITE, again: null }]);
+  assert.equal(job.total, 1 + 10 + 3 + 30 + 8 + 3);
+  assert.deepEqual(job.checked, { calls: 3, hints: 2, kinds: 26, refused: null, nothing: false });
+});
+
+test('the check at the end of a load: a failure does not fail the load, and its line says so', async () => {
+  env.check = async () => { throw new Error('boom'); };
+  const job = await load();
+  assert.equal(job.state, 'done');
+  assert.equal(env.kvs.m.get(sampleKey(P)).state, 'loaded');
+  assert.deepEqual(job.lines, ['The model suggestions could not be checked. Try again later.']);
+});
+
+test('"Check for shared causes" is a job of its own in the same queue; "Check again" passes its request', async () => {
+  const { jobId } = await startJob(P, 'check', { site: SITE, again: 'FAC-301' });
+  await drain();
+  const job = await currentJob(P, jobId);
+  assert.equal(job.state, 'done');
+  assert.equal(job.note, 'Checked');
+  assert.deepEqual(checks, [{ projectId: P, site: SITE, again: 'FAC-301' }]);
+  assert.equal(env.kvs.m.get(sampleKey(P)), undefined, 'no sample is loaded by a check');
+  assert.equal(env.kvs.m.has(lockKey(P)), false);
 });
 
 test('a second press while the job runs gets the same job; nothing doubles', async () => {
@@ -265,6 +298,7 @@ test('loading again after a full load creates nothing and says so', async () => 
   const again = await load();
   assert.deepEqual(again.lines, ['Sample is already loaded']);
   assert.deepEqual(snapshot(), before);
+  assert.equal(checks.length, 1, 'and asks the model nothing more');
 });
 
 test('a failed run resumes without duplicates', async () => {

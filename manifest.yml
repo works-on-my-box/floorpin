@@ -30,6 +30,14 @@ modules:
         - avi:jira:created:issue
       filter:
         ignoreSelf: true
+    - key: floorpin-installed
+      function: on-installed
+      events:
+        - avi:forge:installed:app
+  llm:
+    - key: floorpin-llm
+      model:
+        - claude
   consumer:
     - key: floorpin-sample-consumer
       queue: floorpin-sample
@@ -39,6 +47,8 @@ modules:
       handler: index.handler
     - key: on-created
       handler: index.onIssueCreated
+    - key: on-installed
+      handler: index.onInstalled
     - key: sample-worker
       handler: index.sampleWorker
       timeoutSeconds: 300

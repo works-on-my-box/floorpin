@@ -2,11 +2,12 @@
 // asApp — только для служебной заявки с планами (создать, приложить картинку, отдать её байты).
 import api, { route } from '@forge/api';
 import { PIN_KEY, FORM_PIN_KEY, PLANS_SUMMARY, PAGE_SIZE, openIssuesJql } from './logic.js';
-import { KIND_KEY, JOB_KEY, CLOSED_MAX } from './hints.js';
+import { KIND_KEY, JOB_KEY, HINT_KEY, CLOSED_MAX } from './hints.js';
 
-// Fields and properties of a request on the plan page: its pin, kind of work and job, and the text for trade words.
+// Fields and properties of a request on the plan page: its pin, kind of work, job and suggestion, and the text for
+// trade words.
 const ROW_FIELDS = ['summary', 'status', 'description'];
-const ROW_PROPS = [PIN_KEY, FORM_PIN_KEY, KIND_KEY, JOB_KEY];
+const ROW_PROPS = [PIN_KEY, FORM_PIN_KEY, KIND_KEY, JOB_KEY, HINT_KEY];
 
 // Ошибка с кодом для интерфейса и коротким ответом Jira для отладки (журнал Forge опаздывает).
 export class AppError extends Error {
@@ -48,9 +49,10 @@ export async function isServiceProject(projectId) {
 }
 
 // Заявки по ключам, без поиска (на свежем сайте поиск первые минуты не видит заявок JSM) — от имени пользователя.
-export async function issuesByKeys(keys) {
+// The check of the requests reads them as the app (who).
+export async function issuesByKeys(keys, who = api.asUser()) {
   if (!keys.length) return [];
-  const j = await call(api.asUser(), route`/rest/api/3/issue/bulkfetch`, {
+  const j = await call(who, route`/rest/api/3/issue/bulkfetch`, {
     method: 'POST',
     json: { issueIdsOrKeys: keys.slice(0, 100), fields: ROW_FIELDS, properties: ROW_PROPS },
   });
@@ -101,8 +103,9 @@ export async function deskOrgNames(projectId) {
 }
 
 // Страница открытых заявок проекта от имени пользователя, с булавками.
-export async function searchOpenIssues(projectId, nextPageToken) {
-  return call(api.asUser(), route`/rest/api/3/search/jql`, {
+// The check of the requests reads it as the app (who).
+export async function searchOpenIssues(projectId, nextPageToken, who = api.asUser()) {
+  return call(who, route`/rest/api/3/search/jql`, {
     method: 'POST',
     json: {
       jql: openIssuesJql(projectId),

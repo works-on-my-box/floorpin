@@ -17,12 +17,28 @@ import { toPlanRow, KINDS, makeKind } from './hints';
 import { sendJob } from './jobs';
 import { sampleKey, sampleSummary, mergeRows, ALREADY_LOADED, REMOVAL_UNFINISHED, loadGate } from './sample';
 import { startJob, currentJob, runJob, finishRemoval } from './sample-run';
+import { env as checkEnv } from './analysis';
+import { suggestKey, readRecord, modelState } from './suggest';
+import { configRefusal, flagRefusal, siteOf } from './limits';
+import { checkModelFlag } from './flags';
+import { pickModel, callModel } from './llm';
+import { makeSpend } from './spend';
+import * as guardConfig from './guard-config';
 
 // Модули портала (manifest.yml).
 const PORTAL_CREATE = 'floorpin-portal-create';
 const PORTAL_REQUEST = 'floorpin-portal-request';
 
 const resolver = new Resolver();
+
+// The model and the feature flag of the check of the requests (src/analysis.js).
+Object.assign(checkEnv, { pickModel, callModel, checkFlag: checkModelFlag });
+
+// The site of the call from the platform's data: for the switches of the model suggestions and the log.
+function siteOfContext(context) {
+  const c = context || {};
+  return { cloudId: c.cloudId || siteOf(c.installContext), installContext: c.installContext, environmentId: c.environmentId, environmentType: c.environmentType };
+}
 
 function projectOf(req) {
   const id = req.context && req.context.extension && req.context.extension.project && req.context.extension.project.id;
@@ -186,8 +202,34 @@ define('loadSample', async (req) => {
     const job = await currentJob(projectId);
     return job ? { job } : { unfinished: true, message: REMOVAL_UNFINISHED, sample: sampleSummary(record) };
   }
-  const started = await startJob(projectId, 'load');
+  const started = await startJob(projectId, 'load', { site: siteOfContext(req.context) });
   return { job: await currentJob(projectId, started.jobId) };
+});
+
+// "Check for shared causes" (and "Check again" under a suggestion whose place changed: again — a request key of it):
+// the model reads the requests in the queue, as the last step of a sample load does.
+define('checkSuggestions', async (req) => {
+  const projectId = projectOf(req);
+  await requireAccess(projectId, true);
+  const again = req.payload && typeof req.payload.again === 'string' && ISSUE_KEY_RE.test(req.payload.again) ? req.payload.again : null;
+  const started = await startJob(projectId, 'check', { site: siteOfContext(req.context), again });
+  return { job: await currentJob(projectId, started.jobId) };
+});
+
+// What the page needs about the model suggestions: which places were judged, and whether the model can be asked now
+// (switched off, no model on the site, or the spend limit paused it until a moment).
+define('suggestState', async (req) => {
+  const projectId = projectOf(req);
+  await requireAccess(projectId, false);
+  const site = siteOfContext(req.context);
+  const now = Date.now();
+  const [record, off, model] = await Promise.all([
+    kvs.get(suggestKey(projectId)),
+    configRefusal(guardConfig, site.cloudId, now) || checkModelFlag(site).then(flagRefusal),
+    pickModel(now).catch(() => null),
+  ]);
+  const rec = readRecord(record);
+  return { record: { at: rec.at, clusters: rec.clusters }, model: modelState({ off, model, record: rec, now }) };
 });
 
 define('removeSample', async (req) => {
@@ -295,6 +337,12 @@ define('portalRequest', async (req) => {
 });
 
 export const handler = resolver.getDefinitions();
+
+// The install event (avi:forge:installed:app): the moment the spend limit of the model suggestions starts from.
+export async function onInstalled() {
+  await makeSpend(kvs).recordInstall();
+  console.log('spend install recorded');
+}
 
 // Потребитель очереди примера (manifest: consumer floorpin-sample-consumer).
 export async function sampleWorker(event) {

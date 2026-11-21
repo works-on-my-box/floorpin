@@ -6,7 +6,7 @@ import {
   clusterInput, clusterPrompt, checkClusterReply, quoteHolds, labelsNear, requestText, kindBatches, kindBatchPrompt,
   readKindReply, chatRequest, chooseModel, readReply, extractJson, unwrapArgs, clipQuote, modelKind, CLUSTER_TOOL, KINDS_TOOL, CLUSTER_SYSTEM,
   KINDS_SYSTEM, MODEL_PREFERENCE, NO_SUPPORT, IN_TWO_GROUPS, TOO_FEW, NO_KIND, NO_CAUSE, NOT_JUDGED, OVER_GROUPS, personKind,
-  CAUSE_MAX, QUOTE_MAX, REASON_MAX, CLUSTER_OUTPUT_TOKENS, KIND_BATCH_MAX,
+  CAUSE_MAX, QUOTE_MAX, REASON_MAX, CLUSTER_OUTPUT_TOKENS, KIND_BATCH_MAX, clipCause,
 } from '../src/model.js';
 
 const data = JSON.parse(readFileSync(new URL('../sample/marrowby-house.json', import.meta.url), 'utf8'));
@@ -438,4 +438,17 @@ test('readReply opens up a field that came as a JSON string, with the rest of th
   assert.deepEqual(unwrapArgs({ groups: [], notIncluded: [] }), { groups: [], notIncluded: [] });
   assert.deepEqual(unwrapArgs({ groups: 'not json' }), { groups: 'not json' });
   assert.deepEqual(unwrapArgs({ groups: '{"a":1}' }), { groups: '{"a":1}' });
+});
+
+test('a cause longer than 160 characters is cut after the last word that fits, with "…"', () => {
+  // the cause of G1 in run 2 of claude-sonnet-4-6 on 21.11.2026: 193 characters
+  const long = 'A leak in the kitchen area on Level 3 or above likely causing water damage across multiple floors, from ceiling stains on Level 2 to damp walls, soaked carpet, and paint bubbling on Levels 3–4.';
+  assert.equal(clipCause(long), 'A leak in the kitchen area on Level 3 or above likely causing water damage across multiple floors, from ceiling stains on Level 2 to damp walls, soaked carpet…');
+  assert.ok(clipCause(long).length <= CAUSE_MAX);
+  const fits = 'Likely one cooling zone.';
+  assert.equal(clipCause(fits), fits);
+  assert.equal(clipCause('x'.repeat(200)), `${'x'.repeat(CAUSE_MAX - 1)}…`, 'one long word is cut inside it');
+  const reply = honestG1();
+  reply.groups[0].cause = long;
+  assert.equal(checkClusterReply(reply, clusterOf('MH-01'), { at: AT, model: MODEL }).hints[0].value.cause, clipCause(long));
 });

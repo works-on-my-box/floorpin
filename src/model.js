@@ -5,7 +5,7 @@
 import { nearestLabel, NEAR_MAX } from './logic.js';
 import { KINDS, GROUP_MIN, TEXT_MAX, adfText, floorGeometry, byKey, keyNumber, sortKeys } from './hints.js';
 
-export const HINT_KEY = 'floorpin.hint';
+export { HINT_KEY } from './hints.js';
 
 // Models in order of preference; a call takes the first one the site lists as active. On the sample building
 // claude-sonnet-4-6 at temperature 0 gave the same groups, kinds of work and requests left out in five runs of each
@@ -38,6 +38,14 @@ const isObj = (o) => o !== null && typeof o === 'object' && !Array.isArray(o);
 const finite = (n) => typeof n === 'number' && Number.isFinite(n);
 const clean = (s) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : '');
 const clip = (s, max) => clean(s).slice(0, max).trim();
+// A cause longer than CAUSE_MAX is cut at the last word that fits with "…" after it.
+export function clipCause(s) {
+  const t = clean(s);
+  if (t.length <= CAUSE_MAX) return t;
+  const head = t.slice(0, CAUSE_MAX);
+  const space = head.lastIndexOf(' ');
+  return `${(space > 0 ? head.slice(0, space) : head.slice(0, CAUSE_MAX - 1)).replace(/[\s,;:.\u2013\u2014-]+$/, '')}…`;
+}
 const json = (v) => JSON.stringify(v);
 const lines = (list) => `[\n${list.map(json).join(',\n')}\n]`;
 
@@ -266,7 +274,7 @@ export function checkClusterReply(data, cluster, { at = null, model = null } = {
         log.push(`${k}: ${NO_SUPPORT}`);
       }
     }
-    const cause = clip(g.cause, CAUSE_MAX);
+    const cause = clipCause(g.cause);
     const problem = basis.length < GROUP_MIN ? TOO_FEW : !cause ? NO_CAUSE : null;
     if (problem) {
       for (const b of basis) reasons.set(b.key, problem);
