@@ -7,8 +7,10 @@ import { KINDS, GROUP_MIN, TEXT_MAX, adfText, floorGeometry, byKey, keyNumber, s
 
 export const HINT_KEY = 'floorpin.hint';
 
-// Models in order of preference; a call takes the first one the site lists as active.
-export const MODEL_PREFERENCE = ['claude-sonnet-5', 'claude-sonnet-4-6', 'claude-haiku-4-5-20251001'];
+// Models in order of preference; a call takes the first one the site lists as active. On the sample building
+// claude-sonnet-4-6 at temperature 0 gave the same groups, kinds of work and requests left out in five runs of each
+// cluster and three runs of the kinds (21.11.2026); claude-sonnet-5 did not, so it comes second.
+export const MODEL_PREFERENCE = ['claude-sonnet-4-6', 'claude-sonnet-5', 'claude-haiku-4-5-20251001'];
 // Models that refuse the temperature parameter: their request leaves it out.
 export const NO_TEMPERATURE = ['claude-sonnet-5'];
 const TEMPERATURE = 0;
@@ -172,14 +174,38 @@ export function clusterPrompt(cluster, building) {
 const norm = (s) => clean(s).toLowerCase();
 const QUOTE_MARKS = /^(["'‘’“”«»])(.*)(["'‘’“”«»])$/s;
 const unquote = (s) => { const t = clean(s); const m = QUOTE_MARKS.exec(t); return m ? m[2] : t; };
+// A quote may leave words out with an ellipsis ("…" or "..."): it is then several pieces of one text.
+const ELLIPSIS = /(\s*(?:…|\.\.\.)\s*)/;
+const pieces = (quote) => norm(quote).split(ELLIPSIS).filter((p, i) => i % 2 === 0 && p);
 
-// A quote holds if it is a part of the title or of the description the model read, word for word
-// (case and repeated spaces aside).
+// A quote as stored: at most QUOTE_MAX characters, cut after the last whole piece that fits (one piece longer than
+// that is cut to its first QUOTE_MAX characters).
+export function clipQuote(quote) {
+  const parts = clean(quote).split(ELLIPSIS);
+  let out = '';
+  for (let i = 0; i < parts.length; i += 2) {
+    const next = out + (i ? parts[i - 1] : '') + parts[i];
+    if (next.trim().length > QUOTE_MAX) return out ? out.trim() : parts[i].slice(0, QUOTE_MAX).trim();
+    out = next;
+  }
+  return out.trim();
+}
+
+// A quote holds if it is a part of the title or of the description the model read, word for word (case and repeated
+// spaces aside); a quote with an ellipsis holds if each piece is such a part of the same text, in the order of the text.
 export function quoteHolds(quote, row) {
-  const q = norm(quote);
-  if (!q) return false;
+  const list = pieces(quote);
+  if (!list.length) return false;
   const t = requestText(row);
-  return norm(t.title).includes(q) || norm(t.description).includes(q);
+  return [t.title, t.description].map(norm).some((text) => {
+    let from = 0;
+    for (const p of list) {
+      const at = text.indexOf(p, from);
+      if (at < 0) return false;
+      from = at + p.length;
+    }
+    return true;
+  });
 }
 
 // The check of a cluster reply ({groups, notIncluded} of submit_groups) against the cluster it was asked about.
@@ -233,7 +259,7 @@ export function checkClusterReply(data, cluster, { at = null, model = null } = {
         log.push(`${k}: ${personKind(own.kind)}, the group is ${g.kind}`);
         continue;
       }
-      const quote = g.quotes.filter((x) => x.key === k).map((x) => clip(unquote(x.quote), QUOTE_MAX)).find((q) => quoteHolds(q, rows.get(k)));
+      const quote = g.quotes.filter((x) => x.key === k).map((x) => clipQuote(unquote(x.quote))).find((q) => quoteHolds(q, rows.get(k)));
       if (quote) basis.push({ key: k, quote });
       else {
         reasons.set(k, NO_SUPPORT);
@@ -394,6 +420,22 @@ export function extractJson(text) {
   }
 }
 
+// A top-level field of the arguments that came as a JSON string instead of an array is opened up. claude-sonnet-5
+// on 21.11.2026 gave {"groups": "[{…}],\"notIncluded\":[{…}]}"}: the rest of the arguments inside the first field.
+export function unwrapArgs(data) {
+  if (!isObj(data)) return data;
+  let out = data;
+  for (const [k, v] of Object.entries(data)) {
+    if (typeof v !== 'string') continue;
+    for (const text of [`{${json(k)}:${v}`, `{${json(k)}:${v}}`]) {
+      let parsed;
+      try { parsed = JSON.parse(text); } catch { continue; }
+      if (isObj(parsed) && Array.isArray(parsed[k])) { out = { ...out, ...parsed }; break; }
+    }
+  }
+  return out;
+}
+
 // What a chat() reply holds: the arguments of the tool call (a JSON string in practice, an object in the
 // documentation), or else JSON in the text. {data} or {error}; a reply cut off at the token limit is an error.
 export function readReply(res) {
@@ -403,8 +445,9 @@ export function readReply(res) {
   const message = choice.message || {};
   const call = Array.isArray(message.tool_calls) ? message.tool_calls[0] : null;
   const args = call && call.function ? call.function.arguments : undefined;
-  if (isObj(args)) return { data: args };
-  if (typeof args === 'string') return extractJson(args);
   const content = message.content;
-  return extractJson(Array.isArray(content) ? content.map((part) => (part && part.text) || '').join('') : content);
+  const got = isObj(args) ? { data: args }
+    : typeof args === 'string' ? extractJson(args)
+      : extractJson(Array.isArray(content) ? content.map((part) => (part && part.text) || '').join('') : content);
+  return got.data ? { data: unwrapArgs(got.data) } : got;
 }

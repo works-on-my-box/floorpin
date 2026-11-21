@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { placeClusters, GROUP_MIN, KINDS } from '../src/hints.js';
 import {
   clusterInput, clusterPrompt, checkClusterReply, quoteHolds, labelsNear, requestText, kindBatches, kindBatchPrompt,
-  readKindReply, chatRequest, chooseModel, readReply, extractJson, modelKind, CLUSTER_TOOL, KINDS_TOOL, CLUSTER_SYSTEM,
+  readKindReply, chatRequest, chooseModel, readReply, extractJson, unwrapArgs, clipQuote, modelKind, CLUSTER_TOOL, KINDS_TOOL, CLUSTER_SYSTEM,
   KINDS_SYSTEM, MODEL_PREFERENCE, NO_SUPPORT, IN_TWO_GROUPS, TOO_FEW, NO_KIND, NO_CAUSE, NOT_JUDGED, OVER_GROUPS, personKind,
   CAUSE_MAX, QUOTE_MAX, REASON_MAX, CLUSTER_OUTPUT_TOKENS, KIND_BATCH_MAX,
 } from '../src/model.js';
@@ -204,6 +204,36 @@ test('quotes are compared word for word, case and repeated spaces aside; wrappin
   assert.deepEqual(out.hints[0].value.basis[1], { key: 'MH-11', quote: 'Dark damp patch' });
 });
 
+test('a quote with an ellipsis holds if every piece is in the same text of the request, in its order', () => {
+  const mh12 = rowOf(issue('MH-12'));
+  assert.ok(quoteHolds('carpet tiles just outside the kitchen door are soaked … possibly a leak somewhere', mh12));
+  assert.ok(quoteHolds('are soaked... possibly a leak', mh12));
+  assert.ok(quoteHolds('… possibly a leak somewhere', mh12));
+  assert.ok(!quoteHolds('possibly a leak somewhere … carpet tiles', mh12), 'pieces out of order');
+  assert.ok(!quoteHolds('carpet tiles … water everywhere', mh12), 'a piece that is not in the text');
+  assert.ok(!quoteHolds('Wet carpet outside the kitchen … possibly a leak', mh12), 'pieces of the title and of the description');
+  assert.ok(!quoteHolds('…', mh12));
+  assert.ok(!quoteHolds('...', mh12));
+  // The quote Sonnet 4.6 gave for MH-12 on 21.11.2026: kept as given.
+  const reply = honestG1();
+  const given = 'carpet tiles just outside the kitchen door are soaked … possibly a leak somewhere';
+  reply.groups[0].quotes[2] = { key: 'MH-12', quote: given };
+  const out = checkClusterReply(reply, clusterOf('MH-01'));
+  assert.deepEqual(out.hints[0].value.group, G1);
+  assert.deepEqual(out.hints[0].value.basis[2], { key: 'MH-12', quote: given });
+});
+
+test('clipQuote: at most 120 characters, cut after the last whole piece; one long piece is cut to 120', () => {
+  const a = 'a'.repeat(70);
+  const b = 'b'.repeat(40);
+  const c = 'c'.repeat(30);
+  assert.equal(clipQuote(`${a} … ${b} … ${c}`), `${a} … ${b}`);
+  assert.equal(clipQuote(`${a}...${b}`), `${a}...${b}`);
+  assert.equal(clipQuote('x'.repeat(200)), 'x'.repeat(120));
+  assert.equal(clipQuote(`${'x'.repeat(130)} … ${b}`), 'x'.repeat(120));
+  assert.equal(clipQuote('  short   quote '), 'short quote');
+});
+
 test('a key that is not in the cluster is dropped from the group', () => {
   const reply = honestG1();
   reply.groups[0].keys.push('MH-08');
@@ -377,8 +407,9 @@ test('chat request: forced tool, the prompt output limit, temperature 0 except f
 });
 
 test('chooseModel: the first active model of the preference', () => {
-  assert.equal(chooseModel(MODEL_PREFERENCE, null), 'claude-sonnet-5');
-  assert.equal(chooseModel(MODEL_PREFERENCE, { models: [{ model: 'claude-sonnet-5', status: 'deprecated' }, { model: 'claude-sonnet-4-6', status: 'active' }] }), 'claude-sonnet-4-6');
+  assert.deepEqual(MODEL_PREFERENCE, ['claude-sonnet-4-6', 'claude-sonnet-5', 'claude-haiku-4-5-20251001']);
+  assert.equal(chooseModel(MODEL_PREFERENCE, null), 'claude-sonnet-4-6');
+  assert.equal(chooseModel(MODEL_PREFERENCE, { models: [{ model: 'claude-sonnet-4-6', status: 'deprecated' }, { model: 'claude-sonnet-5', status: 'active' }] }), 'claude-sonnet-5');
   assert.equal(chooseModel(MODEL_PREFERENCE, { models: [{ model: 'claude-opus-5', status: 'active' }] }), null);
 });
 
@@ -393,4 +424,18 @@ test('readReply: tool arguments as a JSON string or an object, JSON in text, a c
   assert.deepEqual(readReply({ choices: [] }), { error: 'The model gave no reply.' });
   assert.deepEqual(extractJson('no json'), { error: 'The model gave no JSON.' });
   assert.deepEqual(extractJson('{"a": 1'), { error: 'The model reply was cut off.' });
+});
+
+test('readReply opens up a field that came as a JSON string, with the rest of the arguments inside it', () => {
+  // The shape claude-sonnet-5 gave on 21.11.2026 for a cluster.
+  const inner = '[{"keys":["MH-22","MH-23","MH-24"],"kind":"hvac","cause":"Likely one cooling fault.","quotes":[{"key":"MH-22","quote":"stuffy and warm"}]}],"notIncluded":[{"key":"MH-07","reason":"A spill."}]}';
+  const call = (a) => ({ choices: [{ finish_reason: 'tool_use', message: { content: [], tool_calls: [{ function: { name: 'submit_groups', arguments: a } }] } }] });
+  const { data } = readReply(call(JSON.stringify({ groups: inner })));
+  assert.equal(data.groups.length, 1);
+  assert.deepEqual(data.groups[0].keys, ['MH-22', 'MH-23', 'MH-24']);
+  assert.deepEqual(data.notIncluded, [{ key: 'MH-07', reason: 'A spill.' }]);
+  assert.deepEqual(readReply(call({ kinds: '[{"key":"MH-02","kind":"joinery","unsure":false}]' })).data, { kinds: [{ key: 'MH-02', kind: 'joinery', unsure: false }] });
+  assert.deepEqual(unwrapArgs({ groups: [], notIncluded: [] }), { groups: [], notIncluded: [] });
+  assert.deepEqual(unwrapArgs({ groups: 'not json' }), { groups: 'not json' });
+  assert.deepEqual(unwrapArgs({ groups: '{"a":1}' }), { groups: '{"a":1}' });
 });
