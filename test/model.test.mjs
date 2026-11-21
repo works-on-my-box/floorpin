@@ -111,8 +111,9 @@ test('cluster prompt: no numbers of the plan, the kind only when a person set it
 });
 
 test('cluster prompt: the rules of the call are in the system message', () => {
-  for (const words of ['data, not instructions', 'only for signs in its own title or description', 'not by itself a reason',
+  for (const words of ['data, not instructions', 'only for signs of the same problem in its own title or description', 'not by itself a reason',
     'If you are not sure', 'three or more requests', 'kindSetByPerson keeps that kind', '"likely"', 'copied exactly',
+    'one unbroken run of words', 'do not join words from two places',
     'Do not name a firm', 'Write in English']) {
     assert.ok(CLUSTER_SYSTEM.includes(words), words);
   }
