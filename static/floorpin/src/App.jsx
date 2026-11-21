@@ -8,8 +8,9 @@ import { useSample, SampleStatus, SampleOffer, PageMenu, RemoveSampleDialog } fr
 import { HintsPanel, PinCard, KindSelect, KindLegend } from './Hints.jsx';
 import { splitByPin, filterPins, countByStatus, replacePin, makePin, STATUS_LABELS } from '../../../src/logic.js';
 import {
-  KINDS, KIND_LABELS, KIND_LETTERS, effectiveKind, groupHints, jobsList, repeatsOf, warrantyNote,
+  KINDS, KIND_LABELS, KIND_LETTERS, effectiveKind, jobsList, repeatsOf, warrantyNote,
 } from '../../../src/hints.js';
+import { pageSuggestions, needsCheck, pausedLine } from '../../../src/suggest.js';
 
 const MAX_PAGES = 20; // до 2000 открытых заявок
 const STATUS_FILTERS = [['all', 'All open'], ['todo', STATUS_LABELS.todo], ['progress', STATUS_LABELS.progress]];
@@ -20,6 +21,9 @@ const remembered = {
 };
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// A moment for the person, in their time zone: "21 Nov, 15:00".
+const shortTime = (iso) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 // Today in the person's own time zone, for the warranty end date.
 function localDate() {
@@ -60,6 +64,7 @@ export default function App({ ctx }) {
   const [cardKey, setCardKey] = useState(null);
   const [sending, setSending] = useState(null);
   const [failures, setFailures] = useState({});
+  const [suggest, setSuggest] = useState({ record: null, model: null }); // the model suggestions: judged places, model state
   const closedAsked = useRef(false);
   const cardRef = useRef(null);
   const today = useMemo(localDate, []);
@@ -92,6 +97,12 @@ export default function App({ ctx }) {
     },
   });
 
+  const loadSuggest = useCallback(() => {
+    call('suggestState')
+      .then((r) => setSuggest({ record: r.record || null, model: r.model || null }))
+      .catch((e) => { console.warn('[floorpin] suggestions', e); setSuggest({ record: null, model: { reason: 'unavailable' } }); });
+  }, []);
+
   const loadFirms = useCallback(() => {
     const t0 = performance.now();
     call('listFirms')
@@ -105,6 +116,7 @@ export default function App({ ctx }) {
     setClosed({ rows: [], ms: null });
     loadIssues();
     loadFirms();
+    loadSuggest();
     try {
       const r = await call('getBuilding');
       setBuilding(r.building);
@@ -120,7 +132,7 @@ export default function App({ ctx }) {
       setLoadError(e.message);
       setPhase('error');
     }
-  }, [floorMemo, loadIssues, loadFirms]);
+  }, [floorMemo, loadIssues, loadFirms, loadSuggest]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -179,7 +191,15 @@ export default function App({ ctx }) {
     if (cardKey && cardRef.current) cardRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [cardKey]);
 
-  const hints = useMemo(() => (building ? groupHints(rows, building, orgs || {}) : []), [rows, building, orgs]);
+  const hints = useMemo(() => (building ? pageSuggestions(rows, building, orgs || {}, suggest.record) : []), [rows, building, orgs, suggest.record]);
+  const check = {
+    canEdit,
+    needed: !!building && issues.state === 'ready' && needsCheck(rows, building, suggest.record),
+    at: suggest.record && suggest.record.at,
+    paused: pausedLine(suggest.model, shortTime),
+    busy: sample.busy,
+    onCheck: (again) => sample.check(again),
+  };
   const jobs = useMemo(() => jobsList(rows, orgs || {}), [rows, orgs]);
   const repeats = useMemo(() => (building ? repeatsOf(rows, closed.rows, building) : {}), [rows, closed.rows, building]);
   const selection = useMemo(() => {
@@ -205,7 +225,7 @@ export default function App({ ctx }) {
   const counts = countByStatus(onFloor);
   const shownPins = (status === 'all' ? onFloor : onFloor.filter((r) => r.status.group === status)).map((r) => {
     const k = kindOf(r);
-    return { ...r, mark: { letter: KIND_LETTERS[k] || null, kindLabel: k ? KIND_LABELS[k] : null, ring: !!r.job, hl: selKeys.has(r.key) } };
+    return { ...r, mark: { letter: KIND_LETTERS[k] || null, kindLabel: k ? KIND_LABELS[k] : null, ring: !!r.job, hl: selKeys.has(r.key), dim: !!selection && !selKeys.has(r.key) } };
   });
   const ghosts = floor ? pinned.filter((r) => selKeys.has(r.key) && r.pin.floor !== floor.id)
     .map((r) => ({ key: r.key, x: r.pin.x, y: r.pin.y, letter: KIND_LETTERS[kindOf(r)] || null })) : [];
@@ -424,7 +444,7 @@ export default function App({ ctx }) {
             </div>
           )}
           <HintsPanel
-            hints={hints} jobs={jobs} selected={selected} firmsReady={orgs !== null} canEdit={canEdit}
+            hints={hints} jobs={jobs} selected={selected} firmsReady={orgs !== null} canEdit={canEdit} check={check}
             onSelect={selectHint} onSend={sendJob} sending={sending} failures={failures}
           />
           <h2 id="fp-unpinned-title" className="fp-side-title">

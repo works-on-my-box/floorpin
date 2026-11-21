@@ -186,6 +186,8 @@ test('what the page shows after the check: G1 and G2 with the cause, a quote of 
   assert.equal(g1.stale, null);
   assert.deepEqual(g1.firm, { orgId: ORG.tarnfield, name: 'Tarnfield Plumbing & Heating' });
   assert.equal(g2.title, '3 open HVAC requests close together on Level 4');
+  assert.equal(hintOf('MH-22').cause, 'Likely a shared cooling failure on Level 4, possibly a single HVAC zone or chiller serving the south-west area of the floor.');
+  assert.equal(g2.causeLine, 'Likely one cause: A shared cooling failure on Level 4, possibly a single HVAC zone or chiller serving the south-west area of the floor.', 'one "likely" in the line');
   assert.deepEqual(g2.keys, G2);
   assert.deepEqual(g2.notIncluded.map((x) => x.key).sort(), ['MH-07', 'MH-16', 'MH-18']);
   // a kind the model was not sure of: no kind for groups and firms, the guess for the person

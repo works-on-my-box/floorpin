@@ -116,11 +116,13 @@ export function pageSuggestions(rows, building, orgNames, record) {
     const n = g.keys.length;
     const quotes = new Map(hint.basis.map((b) => [b.key, b.quote]));
     const reasons = new Map(hint.notIncluded.map((x) => [x.key, x.reason]));
+    // "Likely one cause: Likely a shared…" says "likely" twice: a cause that starts with it loses it in this line.
+    const said = hint.cause.replace(/^likely\s+/i, '');
     return {
       ...g,
       by: 'model',
       cause: hint.cause,
-      causeLine: `Likely one cause: ${hint.cause}`,
+      causeLine: `Likely one cause: ${said.charAt(0).toUpperCase()}${said.slice(1)}`,
       line: g.firm ? `One job for ${g.firm.name} instead of ${n} call-outs.` : `One job instead of ${n} call-outs.`,
       basis: g.basis.map((b) => (quotes.has(b.key) ? { ...b, quote: quotes.get(b.key) } : b)),
       notIncluded: g.notIncluded.map((x) => (reasons.has(x.key)

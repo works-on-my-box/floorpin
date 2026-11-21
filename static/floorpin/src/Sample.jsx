@@ -60,12 +60,12 @@ export function useSample({ initialJob, onFinished }) {
     return () => { live = false; clearTimeout(t); };
   }, [job, end, userStep]);
 
-  const start = useCallback(async (name) => {
+  const start = useCallback(async (name, payload) => {
     setStarting(true);
     setResult(null);
     clicked.current = Date.now();
     try {
-      const r = await call(name);
+      const r = await call(name, payload);
       if (r.already) setResult({ kind: 'already', message: r.message });
       else if (r.unfinished) setResult({ kind: 'unfinished', message: r.message });
       else if (r.none) setResult({ kind: 'error', message: r.message });
@@ -83,6 +83,8 @@ export function useSample({ initialJob, onFinished }) {
     track: (j) => { if (active(j)) setJob(j); },
     load: () => start('loadSample'),
     remove: () => start('removeSample'),
+    // the model reads the requests: "Check for shared causes", or "Check again" with a request of the changed place
+    check: (again) => start('checkSuggestions', again ? { again } : {}),
     dismiss: () => setResult(null),
   };
 }
@@ -96,7 +98,7 @@ export function SampleStatus({ sample, canSample, onRemove, unfinished }) {
       <div className="fp-sample-status" role="status" aria-live="polite">
         <div className="fp-sample-head">
           <span className="fp-spinner" aria-hidden="true" />
-          <strong>{job.op === 'remove' ? 'Removing the sample building' : 'Loading the sample building'}</strong>
+          <strong>{job.op === 'remove' ? 'Removing the sample building' : job.op === 'check' ? 'Checking for shared causes' : 'Loading the sample building'}</strong>
           <span className="fp-sample-note">{job.note}</span>
         </div>
         <div className="fp-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
@@ -124,13 +126,14 @@ export function SampleStatus({ sample, canSample, onRemove, unfinished }) {
   }
   if (result.kind === 'done') {
     const j = result.job;
-    const title = j.op === 'remove' ? `Sample removed in ${seconds(j.ms)}` : `Sample building loaded in ${seconds(j.ms)}`;
+    const title = j.op === 'remove' ? `Sample removed in ${seconds(j.ms)}`
+      : j.op === 'check' ? `Checked for shared causes in ${seconds(j.ms)}` : `Sample building loaded in ${seconds(j.ms)}`;
     return (
       <div className="fp-sample-status fp-sample-status--done" role="status">
         <div className="fp-sample-head"><strong>{title}</strong>
           <button type="button" className="fp-btn fp-btn--subtle fp-btn--small fp-sample-close" onClick={sample.dismiss}>Dismiss</button>
         </div>
-        {j.op !== 'remove' && <p>{loadedText(j.counts)}</p>}
+        {j.op === 'load' && <p>{loadedText(j.counts)}</p>}
         {(j.lines || []).map((l) => <p key={l} className="fp-subtle">{l}</p>)}
       </div>
     );
@@ -139,11 +142,11 @@ export function SampleStatus({ sample, canSample, onRemove, unfinished }) {
   return (
     <div className="fp-section-message fp-section-message--error fp-sample-error" role="alert">
       <div className="fp-section-message-title">
-        {j ? (j.op === 'remove' ? 'The sample was not fully removed' : 'The sample building did not finish loading') : 'The sample could not be started'}
+        {j ? (j.op === 'remove' ? 'The sample was not fully removed' : j.op === 'check' ? 'The check for shared causes did not finish' : 'The sample building did not finish loading') : 'The sample could not be started'}
       </div>
       <p>{j ? j.note : result.message}</p>
       {j && j.error && <p className="fp-subtle fp-sample-detail">{j.error}</p>}
-      {canSample && j && (
+      {canSample && j && j.op !== 'check' && (
         <div className="fp-form-actions">
           <button type="button" className="fp-btn" onClick={j.op === 'remove' ? onRemove : sample.load}>{j.op === 'remove' ? 'Remove again' : 'Continue loading'}</button>
           {j.op !== 'remove' && <button type="button" className="fp-btn fp-btn--subtle" onClick={onRemove}>Remove sample</button>}

@@ -336,6 +336,7 @@ html[data-color-mode="dark"] .fp-plan img { filter: brightness(0.92); }
 .fp-pin--hl .fp-pin-shape { transform: scale(1.12); }
 .fp-pin--hl.fp-pin--active .fp-pin-shape { transform: scale(1.22); }
 .fp-pin--ghost { pointer-events: none; }
+.fp-pin--dim { opacity: 0.35; }
 .fp-pin--ghost .fp-pin-body { fill: rgba(255, 255, 255, 0.8); stroke: var(--fp-pin-ghost); stroke-width: 1.5; stroke-dasharray: 3 2; }
 .fp-pin--ghost .fp-pin-letter, .fp-pin--ghost .fp-pin-dot { fill: var(--fp-pin-ghost); }
 .fp-legend-kinds { display: flex; flex-wrap: wrap; gap: 4px 10px; width: 100%; }
@@ -384,6 +385,15 @@ html[data-color-mode="dark"] .fp-plan img { filter: brightness(0.92); }
 .fp-hint-left li { color: var(--ds-text-subtle, #44546F); }
 .fp-hint-errors { color: var(--ds-text-danger, #AE2E24); }
 .fp-hint-source { margin-top: 8px; font-size: 11px; line-height: 16px; color: var(--ds-text-subtlest, #626F86); }
+/* The model's suggestion: the likely cause, a quote of each request, what changed since; the check button */
+.fp-hint-cause { margin-top: 4px; font-weight: 600; overflow-wrap: anywhere; }
+.fp-hint-quote { display: block; margin: 1px 0 0 12px; font-style: italic; color: var(--ds-text-subtle, #44546F); }
+.fp-hint-stale { margin-top: 8px; padding: 6px 8px; border-radius: var(--fp-radius); font-size: 12px; line-height: 16px; background: var(--ds-background-warning, #FFF7D6); color: var(--ds-text, #172B4D); }
+.fp-hint-stale .fp-btn { margin-top: 6px; }
+.fp-hint--neutral .fp-hint-line { color: var(--ds-text-subtle, #44546F); }
+.fp-check { margin-top: 10px; }
+.fp-check .fp-spinner { width: 12px; height: 12px; margin-right: 6px; }
+.fp-check-line { margin-top: 10px; font-size: 12px; line-height: 16px; color: var(--ds-text-subtle, #44546F); }
 .fp-hint-nofirm { margin-top: 8px; font-size: 12px; line-height: 16px; color: var(--ds-text-subtle, #44546F); }
 .fp-hint-send { max-width: 100%; height: auto; min-height: 24px; margin-top: 8px; padding: 2px 8px; white-space: normal; text-align: left; }
 .fp-jobs-title { margin-top: 16px; }

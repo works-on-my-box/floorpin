@@ -1,30 +1,34 @@
-// Suggestions next to the plan: groups around one spot (computed by rules), jobs already at a firm, the card of a
-// selected pin (kind of work, suggested firm, warranty, possible repeat) and the kind-of-work list.
-// Request texts are data: they are rendered as text only.
+// Suggestions next to the plan: groups around one spot (by rules, with the model's suggestion when there is one),
+// places the model has not read yet, jobs already at a firm, the check button, the card of a selected pin (kind of
+// work, suggested firm, warranty, possible repeat) and the kind-of-work list.
+// Request texts and the model's words are data: they are rendered as text only.
 import { useState } from 'react';
 import {
-  KINDS, KIND_LABELS, KIND_LETTERS, effectiveKind, firmFor, firmLine, warrantyNote, repeatText, repeatFirm,
+  KINDS, KIND_LABELS, KIND_LETTERS, effectiveKind, firmFor, firmLine, warrantyNote, repeatText, repeatFirm, formatDate,
 } from '../../../src/hints.js';
 import { STATUS_LABELS } from '../../../src/logic.js';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-// The kind of work of a request: a list of eight kinds; a kind guessed from keywords is marked "by keywords".
+// The kind of work of a request: a list of eight kinds; a kind guessed from keywords is marked "by keywords", a kind
+// the model gave "suggested"; a kind the model was not sure of shows its guess with "not sure" and counts as not set.
 export function KindSelect({ row, canEdit, onKind, id }) {
   const eff = effectiveKind(row);
-  const label = eff.kind ? KIND_LABELS[eff.kind] : 'Kind not set';
+  const notSet = eff.unsure ? `${KIND_LABELS[eff.guess]}? · not sure` : 'Kind not set';
+  const label = eff.kind ? KIND_LABELS[eff.kind] : notSet;
   return (
     <span className="fp-kind">
       {canEdit ? (
         <span className="fp-select fp-select--small">
           <label className="fp-visually-hidden" htmlFor={id}>{`Kind of work of ${row.key}`}</label>
           <select id={id} value={eff.kind || ''} onChange={(e) => onKind(row.key, e.target.value)}>
-            {!eff.kind && <option value="" disabled>Kind not set</option>}
+            {!eff.kind && <option value="" disabled>{notSet}</option>}
             {KINDS.map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
           </select>
         </span>
       ) : <span className="fp-kind-name">{label}</span>}
       {eff.by === 'words' && <span className="fp-tag" title={`Keywords: ${eff.words.join(', ')}`}>by keywords</span>}
+      {eff.by === 'model' && eff.kind && <span className="fp-tag">suggested</span>}
     </span>
   );
 }
@@ -48,18 +52,23 @@ const Failures = ({ list }) => (list && list.length ? (
   <ul className="fp-hint-errors" role="alert">{list.map((f) => <li key={f.key}>{f.error}</li>)}</ul>
 ) : null);
 
-// One group: title, the line, basis, the requests of the same place left out, the source and one button.
-function GroupHint({ hint, selected, firmsReady, canEdit, onSelect, onSend, sending, failures }) {
+// One group: title, the model's cause, the line, basis (with the model's quote of each request), the requests of the
+// same place left out, the source, what changed since the model's suggestion, and one button.
+function GroupHint({ hint, selected, firmsReady, canEdit, canAsk, busy, onSelect, onSend, onAgain, sending, failures }) {
   const [asking, setAsking] = useState(false);
   const n = hint.keys.length;
+  const line = firmsReady ? hint.line : hint.by === 'model' ? null : 'They may share one cause.';
   return (
-    <li className={`fp-hint${selected ? ' fp-hint--selected' : ''}`} data-hint={hint.id}>
+    <li className={`fp-hint${selected ? ' fp-hint--selected' : ''}`} data-hint={hint.id} data-by={hint.by}>
       <button type="button" className="fp-hint-head" aria-pressed={selected} onClick={() => onSelect(hint.id)}>
         <span className="fp-hint-title">{hint.title}</span>
       </button>
-      <p className="fp-hint-line">{firmsReady ? hint.line : 'They may share one cause.'}</p>
+      {hint.causeLine && <p className="fp-hint-cause">{hint.causeLine}</p>}
+      {line && <p className="fp-hint-line">{line}</p>}
       <ul className="fp-hint-basis" aria-label="Requests in this group">
-        {hint.basis.map((b) => <li key={b.key}>{b.text}</li>)}
+        {hint.basis.map((b) => (
+          <li key={b.key}>{b.text}{b.quote && <span className="fp-hint-quote">{`“${b.quote}”`}</span>}</li>
+        ))}
       </ul>
       {hint.notIncluded.length > 0 && (
         <ul className="fp-hint-left" aria-label="Requests nearby that are not included">
@@ -67,6 +76,14 @@ function GroupHint({ hint, selected, firmsReady, canEdit, onSelect, onSend, send
         </ul>
       )}
       <p className="fp-hint-source">{hint.source}</p>
+      {hint.stale && (
+        <div className="fp-hint-stale" role="status">
+          {hint.stale.lines.map((l) => <p key={l}>{l}</p>)}
+          {canEdit && canAsk && (
+            <button type="button" className="fp-btn fp-btn--small" disabled={busy} onClick={() => onAgain(hint.stale.again)}>Check again</button>
+          )}
+        </div>
+      )}
       {firmsReady && !hint.firm && <p className="fp-hint-nofirm">{hint.noFirm}</p>}
       {firmsReady && hint.firm && canEdit && (asking ? (
         <Confirm
@@ -84,26 +101,62 @@ function GroupHint({ hint, selected, firmsReady, canEdit, onSelect, onSend, send
   );
 }
 
-export function HintsPanel({ hints, jobs, selected, firmsReady, canEdit, onSelect, onSend, sending, failures }) {
-  if (!hints.length && !jobs.length) return null;
+// A place of three or more requests the model has not read yet, where the rules find no group.
+function PlaceHint({ hint, selected, onSelect }) {
+  return (
+    <li className={`fp-hint fp-hint--neutral${selected ? ' fp-hint--selected' : ''}`} data-hint={hint.id}>
+      <button type="button" className="fp-hint-head" aria-pressed={selected} onClick={() => onSelect(hint.id)}>
+        <span className="fp-hint-title">{hint.title}</span>
+      </button>
+      <p className="fp-hint-line">{hint.line}</p>
+    </li>
+  );
+}
+
+// Under the suggestions: "Check for shared causes" while a place or a request is left for the model, "Checked <date>"
+// when none is, or one line instead when the model cannot be asked now.
+function CheckRow({ check }) {
+  if (check.paused) return <p className="fp-check-line" role="status" data-check="paused">{check.paused}</p>;
+  if (check.needed && check.canEdit) {
+    return (
+      <div className="fp-check">
+        <button type="button" className="fp-btn fp-btn--small" disabled={check.busy} onClick={() => check.onCheck()} data-check="button">
+          {check.busy ? <span className="fp-spinner" aria-hidden="true" /> : null}Check for shared causes
+        </button>
+      </div>
+    );
+  }
+  if (!check.needed && check.at) return <p className="fp-check-line" data-check="done">{`Checked ${formatDate(check.at.slice(0, 10))}`}</p>;
+  return null;
+}
+
+export function HintsPanel({ hints, jobs, selected, firmsReady, canEdit, check, onSelect, onSend, sending, failures }) {
+  const checkShown = !!(check.paused || (check.needed && check.canEdit) || (!check.needed && check.at));
+  if (!hints.length && !jobs.length && !checkShown) return null;
   return (
     <section className="fp-hints fp-side-block" aria-labelledby="fp-hints-title">
-      {hints.length > 0 && (
+      {(hints.length > 0 || checkShown) && (
         <>
-          <h2 id="fp-hints-title" className="fp-side-title">Suggestions<span className="fp-badge">{hints.length}</span></h2>
-          <ul className="fp-hint-list">
-            {hints.map((h) => (
-              <GroupHint
-                key={h.id} hint={h} selected={selected === h.id} firmsReady={firmsReady} canEdit={canEdit}
-                onSelect={onSelect} onSend={onSend} sending={sending === h.id} failures={failures[h.id]}
-              />
-            ))}
-          </ul>
+          <h2 id="fp-hints-title" className="fp-side-title">Suggestions{hints.length > 0 && <span className="fp-badge">{hints.length}</span>}</h2>
+          {hints.length > 0 && (
+            <ul className="fp-hint-list">
+              {hints.map((h) => (h.neutral ? (
+                <PlaceHint key={h.id} hint={h} selected={selected === h.id} onSelect={onSelect} />
+              ) : (
+                <GroupHint
+                  key={h.id} hint={h} selected={selected === h.id} firmsReady={firmsReady} canEdit={canEdit}
+                  canAsk={!check.paused} busy={check.busy} onAgain={check.onCheck}
+                  onSelect={onSelect} onSend={onSend} sending={sending === h.id} failures={failures[h.id]}
+                />
+              )))}
+            </ul>
+          )}
+          <CheckRow check={check} />
         </>
       )}
       {jobs.length > 0 && (
         <>
-          <h2 id={hints.length ? undefined : 'fp-hints-title'} className="fp-side-title fp-jobs-title">Jobs<span className="fp-badge">{jobs.length}</span></h2>
+          <h2 id={hints.length || checkShown ? undefined : 'fp-hints-title'} className="fp-side-title fp-jobs-title">Jobs<span className="fp-badge">{jobs.length}</span></h2>
           <ul className="fp-job-list">
             {jobs.map((j) => (
               <li key={j.id}>

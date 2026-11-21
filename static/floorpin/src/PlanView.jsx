@@ -1,11 +1,13 @@
 // План этажа: картинка и слой SVG с булавками. Клик по булавке — заявка; перетаскивание — перенос;
 // в режиме «Place on plan» клик по плану ставит булавку.
 // A click on a pin selects it (its card opens next to the plan). A pin shows the letter of its kind of work, a ring
-// when it is at a firm; pins of a selected group are highlighted, and its pins on other floors are drawn hollow.
+// when it is at a firm; pins of a selected group are highlighted, the other pins are dimmed, and the group's pins on
+// other floors are drawn hollow on top of the pins, a little to the side (they are often at the same point).
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toFraction, isDrag, grabOffset, dragTo, STATUS_LABELS } from '../../../src/logic.js';
 
 const PIN_PATH = 'M0 0C-1.6-5.5-10-11-10-19A10 10 0 1 1 10-19C10-11 1.6-5.5 0 0Z';
+const GHOST_SHIFT = { x: 12, y: -3 }; // px
 
 export default function PlanView({ src, floor, pins, ghosts = [], selectedKey, canEdit, placing, onPlace, onMove, onSelect, onLoaded }) {
   const img = useRef(null);
@@ -79,13 +81,6 @@ export default function PlanView({ src, floor, pins, ghosts = [], selectedKey, c
       />
       {size && (
         <svg className="fp-pins" width={size.w} height={size.h} role="group" aria-label={`Requests on ${floor.name}`}>
-          {ghosts.map((g) => (
-            <g key={`ghost-${g.key}`} className="fp-pin fp-pin--ghost" data-ghost={g.key}
-              transform={`translate(${(g.x * size.w).toFixed(1)} ${(g.y * size.h).toFixed(1)})`} aria-hidden="true">
-              <path className="fp-pin-body" d={PIN_PATH} />
-              {g.letter ? <text className="fp-pin-letter" x="0" y="-15">{g.letter}</text> : <circle className="fp-pin-dot" cx="0" cy="-19" r="3.6" />}
-            </g>
-          ))}
           {shown.map((r) => {
             const px = r.pin.x * size.w;
             const py = r.pin.y * size.h;
@@ -94,7 +89,7 @@ export default function PlanView({ src, floor, pins, ghosts = [], selectedKey, c
             return (
               <g
                 key={r.key}
-                className={`fp-pin fp-pin--${r.status.group}${active ? ' fp-pin--active' : ''}${canEdit ? ' fp-pin--movable' : ''}${mark.hl ? ' fp-pin--hl' : ''}${mark.ring ? ' fp-pin--sent' : ''}`}
+                className={`fp-pin fp-pin--${r.status.group}${active ? ' fp-pin--active' : ''}${canEdit ? ' fp-pin--movable' : ''}${mark.hl ? ' fp-pin--hl' : ''}${mark.ring ? ' fp-pin--sent' : ''}${mark.dim && !active ? ' fp-pin--dim' : ''}`}
                 transform={`translate(${px.toFixed(1)} ${py.toFixed(1)})`}
                 tabIndex={placing ? -1 : 0}
                 role="button"
@@ -121,6 +116,13 @@ export default function PlanView({ src, floor, pins, ghosts = [], selectedKey, c
               </g>
             );
           })}
+          {ghosts.map((g) => (
+            <g key={`ghost-${g.key}`} className="fp-pin fp-pin--ghost" data-ghost={g.key}
+              transform={`translate(${(g.x * size.w + GHOST_SHIFT.x).toFixed(1)} ${(g.y * size.h + GHOST_SHIFT.y).toFixed(1)})`} aria-hidden="true">
+              <path className="fp-pin-body" d={PIN_PATH} />
+              {g.letter ? <text className="fp-pin-letter" x="0" y="-15">{g.letter}</text> : <circle className="fp-pin-dot" cx="0" cy="-19" r="3.6" />}
+            </g>
+          ))}
         </svg>
       )}
       {size && tipRow && (
