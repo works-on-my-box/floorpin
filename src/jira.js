@@ -214,9 +214,9 @@ export async function requestForUser(issueKey) {
   }
 }
 
-// Проект и свойства-булавки заявки — от имени приложения.
+// Проект и свойства-булавки заявки — от имени приложения (and its job at a firm, for the portal block).
 export async function issuePinState(issueKey) {
-  const props = [PIN_KEY, FORM_PIN_KEY].join(',');
+  const props = [PIN_KEY, FORM_PIN_KEY, JOB_KEY].join(',');
   const j = await call(api.asApp(), route`/rest/api/3/issue/${issueKey}?fields=project&properties=${props}`);
   return {
     projectId: String(j && j.fields && j.fields.project && j.fields.project.id || ''),
@@ -226,4 +226,18 @@ export async function issuePinState(issueKey) {
 
 export async function putPinAsApp(issueKey, pin) {
   await call(api.asApp(), route`/rest/api/3/issue/${issueKey}/properties/${PIN_KEY}`, { method: 'PUT', json: pin });
+}
+
+// The open requests of the person's organizations in one portal (customer or agent), as the person: their keys.
+// At most 500 (pages of 50).
+export async function orgRequestKeys(serviceDeskId) {
+  const keys = [];
+  for (let start = 0; start < 500;) {
+    const page = await call(api.asUser(), route`/rest/servicedeskapi/request?requestOwnership=ALL_ORGANIZATIONS&requestStatus=OPEN_REQUESTS&serviceDeskId=${String(serviceDeskId)}&start=${start}&limit=50`);
+    const vals = (page && page.values) || [];
+    for (const r of vals) if (r && typeof r.issueKey === 'string') keys.push(r.issueKey);
+    if (!page || page.isLastPage !== false || !vals.length) break;
+    start += vals.length;
+  }
+  return [...new Set(keys)];
 }

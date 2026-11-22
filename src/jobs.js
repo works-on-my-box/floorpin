@@ -7,9 +7,14 @@ import api, { route } from '@forge/api';
 import { AppError, call } from './jira.js';
 import { PIN_KEY, FORM_PIN_KEY } from './logic.js';
 import {
-  JOB_KEY, readJob, makeJob, jobComment, withOrg, jobRequestError, jobIssueProblem, sortKeys, adfText, isTradeOrg,
+  JOB_KEY, JOB_MAX, readJob, makeJob, jobComment, withOrg, jobRequestError, jobIssueProblem, sortKeys, adfText, isTradeOrg,
 } from './hints.js';
 import { serviceFieldIds } from './sample.js';
+import {
+  jobStep, stateSince, cleanNote, doneComment, CONFIRM_COMMENT, returnComment, notMemberText, isMember,
+} from './firm.js';
+
+const KEY_RE = /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/;
 
 // The platform through env: the test swaps in Jira in memory (test/jobs.test.mjs).
 export const env = { app: () => api.asApp(), user: () => api.asUser(), now: () => new Date().toISOString() };
@@ -85,4 +90,152 @@ export async function sendJob(projectId, payload, building, orgNames) {
   const ctx = { projectId, plansIssue: building.plansIssue, keys, lead: keys[0], repeatOf: repeatOf || undefined, firm: { orgId, name }, field };
   const results = await Promise.all(keys.map((k) => sendOne(k, seen.get(k), ctx)));
   return { firm: ctx.firm, lead: ctx.lead, results };
+}
+
+// ——— The firm's side: marked done by the firm, confirmed or returned by the building team ———
+// Who pressed comes from the call (accountId) and is never written. A member of the firm's organization marks its
+// requests done from the portal; the building team (EDIT_ISSUES, checked by the caller) confirms or returns them on
+// the plan page. Each request: a comment once for this round (internal for a confirmation, public otherwise — the
+// tenant and the firm see it), then floorpin.job. The status of the request is not changed.
+
+// The users of an organization, as the app (pages of 50).
+export async function orgMembers(orgId) {
+  const users = [];
+  for (let start = 0; start < 2000;) {
+    const page = await call(env.app(), route`/rest/servicedeskapi/organization/${String(orgId)}/user?start=${start}&limit=50`);
+    const vals = (page && page.values) || [];
+    users.push(...vals);
+    if (!page || page.isLastPage !== false || !vals.length) break;
+    start += vals.length;
+  }
+  return users;
+}
+
+export async function isMemberOf(orgId, accountId) {
+  return isMember(await orgMembers(orgId), accountId);
+}
+
+// Is there a comment with this text made after the moment (the request's present state began)?
+async function hasCommentSince(key, text, since) {
+  const from = Date.parse(since || '') || 0;
+  const j = await call(env.app(), route`/rest/api/3/issue/${key}/comment?orderBy=-created&maxResults=100`);
+  return ((j && j.comments) || []).some((c) => (Date.parse(c.created || '') || 0) >= from && adfText(c.body, 1000) === text);
+}
+
+// One request: the step from src/firm.js, the comment of this round, the job.
+async function stepOne(key, job, action, opts, comment) {
+  const step = jobStep(job, action, { ...opts, now: env.now() });
+  if (step.already) return { key, ok: true, already: true, job };
+  if (step.refused) return { key, ok: false, refused: step.refused, error: `${key} ${step.refused}.` };
+  try {
+    if (!(await hasCommentSince(key, comment.text, stateSince(job)))) {
+      await call(env.app(), route`/rest/servicedeskapi/request/${key}/comment`, { method: 'POST', json: { body: comment.text, public: comment.public } });
+    }
+    await call(env.app(), route`/rest/api/3/issue/${key}/properties/${JOB_KEY}`, { method: 'PUT', json: step.job });
+    return { key, ok: true, job: step.job };
+  } catch (e) {
+    if (!(e instanceof AppError)) throw e;
+    return { key, ok: false, error: `${key} was not changed. ${e.message}`, detail: e.detail };
+  }
+}
+
+function keysError(issueKeys) {
+  if (!Array.isArray(issueKeys) || !issueKeys.length) return 'Choose the requests.';
+  if (issueKeys.length > JOB_MAX) return `At most ${JOB_MAX} requests at a time.`;
+  if (!issueKeys.every((k) => typeof k === 'string' && KEY_RE.test(k))) return 'Unknown request.';
+  if (new Set(issueKeys).size !== issueKeys.length) return 'A request is listed twice.';
+  return null;
+}
+
+// The requests as the app, with their project and job: the portal user has no Jira permissions to read them.
+async function requestsAsApp(keys) {
+  const j = await call(env.app(), route`/rest/api/3/issue/bulkfetch`, {
+    method: 'POST',
+    json: { issueIdsOrKeys: keys, fields: ['project', 'status'], properties: [JOB_KEY] },
+  });
+  return new Map(((j && j.issues) || []).map((i) => [i.key, i]));
+}
+
+// The portal request as the person sees it (customer or agent): its service desk, or null when it is not theirs.
+async function visibleDesk(key) {
+  try {
+    const r = await call(env.user(), route`/rest/servicedeskapi/request/${key}`);
+    return r && r.serviceDeskId != null ? String(r.serviceDeskId) : null;
+  } catch (e) {
+    if (e.code === 'not-found' || e.code === 'forbidden') return null;
+    throw e;
+  }
+}
+
+// "Mark done" and "Mark job done" from the portal. desk: {serviceDeskId, names} of the project of the portal.
+// Every request must be one the person sees in this portal, of this project, at a firm; the person must be a member
+// of that firm's organization — checked on every call.
+export async function markDone(projectId, payload, accountId, desk) {
+  const keys = sortKeys((payload && payload.issueKeys) || []);
+  const problem = keysError(payload && payload.issueKeys);
+  if (problem) throw new AppError('bad-input', problem);
+  const [issues, seen] = await Promise.all([requestsAsApp(keys), Promise.all(keys.map(visibleDesk))]);
+  const member = new Map();
+  const memberOf = (orgId) => {
+    if (!member.has(orgId)) member.set(orgId, isMemberOf(orgId, accountId));
+    return member.get(orgId);
+  };
+  const results = await Promise.all(keys.map(async (key, i) => {
+    const issue = issues.get(key);
+    const job = issue && readJob((issue.properties || {})[JOB_KEY]);
+    const f = (issue && issue.fields) || {};
+    if (!issue || !seen[i] || seen[i] !== String(desk.serviceDeskId) || !f.project || String(f.project.id) !== String(projectId)) {
+      return { key, ok: false, error: `${key} is not a request of this portal you can see.` };
+    }
+    if (!job) return { key, ok: false, error: `${key} is not at a firm.` };
+    const firm = (desk.names && desk.names[job.orgId]) || 'the firm';
+    const r = await stepOne(key, job, 'done', { member: await memberOf(job.orgId) }, { text: doneComment(firm), public: true });
+    return r.refused === 'not-member' ? { key, ok: false, refused: r.refused, error: notMemberText(firm) } : r;
+  }));
+  return { results };
+}
+
+// "Confirm" and "Return" on the plan page; the requests are read as the person (they see them in Jira).
+export async function teamStep(projectId, action, payload, orgNames) {
+  const keys = sortKeys((payload && payload.issueKeys) || []);
+  const problem = keysError(payload && payload.issueKeys);
+  if (problem) throw new AppError('bad-input', problem);
+  const note = action === 'return' ? cleanNote(payload.note) : null;
+  const seen = await requestsForUser(keys);
+  const results = await Promise.all(keys.map((key) => {
+    const issue = seen.get(key);
+    const f = (issue && issue.fields) || {};
+    if (!issue || !f.project || String(f.project.id) !== String(projectId)) {
+      return { key, ok: false, error: `${key} is not a request of this project you can see.` };
+    }
+    const job = readJob((issue.properties || {})[JOB_KEY]);
+    if (!job) return { key, ok: false, error: `${key} is not at a firm.` };
+    const firm = (orgNames && orgNames[job.orgId]) || `organization ${job.orgId}`;
+    const comment = action === 'confirm' ? { text: CONFIRM_COMMENT, public: false } : { text: returnComment(firm, note), public: true };
+    return stepOne(key, job, action, { note }, comment);
+  }));
+  return { results };
+}
+
+// ——— "View as <firm>" for a sample firm ———
+// The app adds the person who pressed to a contractor organization the sample created (and only those), or takes
+// them out again. The account comes from the call and is not kept.
+export function sampleFirm(record, orgId) {
+  const o = ((record && record.orgs) || []).find((x) => String(x.id) === String(orgId));
+  return o && o.role === 'contractor' ? { orgId: String(o.id), name: o.name } : null;
+}
+
+export async function setViewing(record, orgId, accountId, on) {
+  const firm = sampleFirm(record, orgId);
+  if (!firm) throw new AppError('not-sample', 'Only a firm of the sample building can be viewed this way.');
+  if (!accountId) throw new AppError('no-user', 'Open this page as a signed-in user.');
+  await call(env.app(), route`/rest/servicedeskapi/organization/${firm.orgId}/user`, { method: on ? 'POST' : 'DELETE', json: { accountIds: [accountId] } });
+  return { firm, viewing: await isMemberOf(firm.orgId, accountId) };
+}
+
+// The sample firms and which of them the person is in now.
+export async function viewingState(record, accountId) {
+  const firms = ((record && record.orgs) || []).filter((o) => o.role === 'contractor').map((o) => ({ orgId: String(o.id), name: o.name }));
+  const viewing = accountId ? await Promise.all(firms.map((f) => isMemberOf(f.orgId, accountId))) : firms.map(() => false);
+  return { firms: firms.map((f, i) => ({ ...f, viewing: viewing[i] })) };
 }

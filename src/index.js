@@ -2,7 +2,7 @@
 // (смотреть — BROWSE_PROJECTS, менять — EDIT_ISSUES), заявки читаются от имени пользователя.
 // Ошибки возвращаются ответом {error, message, detail}, а не исключением: интерфейс их показывает, журнал Forge опаздывает.
 import Resolver from '@forge/resolver';
-import { NeedsAuthenticationError } from '@forge/api';
+import api, { NeedsAuthenticationError } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import {
   buildingKey, normalizeBuilding, floorInputError, withFloor, makePin, readPin, ISSUE_KEY_RE,
@@ -11,10 +11,10 @@ import {
 import {
   AppError, myProjectPermissions, searchOpenIssues, issueInProject, putPin, createPlansIssue, attachPlan, planBytes,
   portalProjectForUser, requestForUser, issuePinState, putPinAsApp, isServiceProject, issuesByKeys, closedIssues, putKind,
-  deskOrgNames,
+  deskOrgNames, orgRequestKeys,
 } from './jira';
-import { toPlanRow, KINDS, makeKind } from './hints';
-import { sendJob } from './jobs';
+import { toPlanRow, KINDS, makeKind, readJob, JOB_KEY } from './hints';
+import { sendJob, markDone, teamStep, setViewing, viewingState, isMemberOf } from './jobs';
 import { sampleKey, sampleSummary, mergeRows, ALREADY_LOADED, REMOVAL_UNFINISHED, loadGate } from './sample';
 import { startJob, currentJob, runJob, finishRemoval } from './sample-run';
 import { env as checkEnv } from './analysis';
@@ -28,6 +28,7 @@ import * as guardConfig from './guard-config';
 // Модули портала (manifest.yml).
 const PORTAL_CREATE = 'floorpin-portal-create';
 const PORTAL_REQUEST = 'floorpin-portal-request';
+const PORTAL_JOBS = 'floorpin-portal-jobs';
 
 const resolver = new Resolver();
 
@@ -190,6 +191,37 @@ define('sendJob', async (req) => {
   return sendJob(projectId, req.payload, building, firms.names);
 });
 
+// The building team checks the firm's work: Confirm, or Return with a reason (optional, text).
+for (const [name, action] of [['confirmJob', 'confirm'], ['returnJob', 'return']]) {
+  define(name, async (req) => {
+    const projectId = projectOf(req);
+    await requireAccess(projectId, true);
+    const firms = await deskOrgNames(projectId);
+    return teamStep(projectId, action, req.payload, firms.names);
+  });
+}
+
+// "View as <firm> in the portal": the person joins a contractor organization of the sample (and leaves it again),
+// so the portal shows them what the firm sees. Only firms the sample created; the account is not kept.
+async function viewAs(req, on) {
+  const projectId = projectOf(req);
+  await requireAccess(projectId, true);
+  const [record, desk] = await Promise.all([kvs.get(sampleKey(projectId)), deskOrgNames(projectId)]);
+  const orgId = req.payload && typeof req.payload.orgId === 'string' ? req.payload.orgId : '';
+  const r = await setViewing(record, orgId, req.context && req.context.accountId, on);
+  return { ...r, portalPath: desk.serviceDeskId ? `/servicedesk/customer/portal/${desk.serviceDeskId}` : null };
+}
+define('viewAs', (req) => viewAs(req, true));
+define('stopViewAs', (req) => viewAs(req, false));
+
+define('viewAsState', async (req) => {
+  const projectId = projectOf(req);
+  await requireAccess(projectId, false);
+  const [record, desk] = await Promise.all([kvs.get(sampleKey(projectId)), deskOrgNames(projectId)]);
+  const state = await viewingState(record, req.context && req.context.accountId);
+  return { ...state, portalPath: desk.serviceDeskId ? `/servicedesk/customer/portal/${desk.serviceDeskId}` : null };
+});
+
 // ——— Пример здания «Marrowby House» ———
 // Нажатие ставит работу в очередь и сразу отвечает; повторное нажатие во время работы отдаёт ту же работу.
 define('loadSample', async (req) => {
@@ -289,11 +321,11 @@ async function portalScope(req) {
     if (typeof key !== 'string' || !ISSUE_KEY_RE.test(key)) throw new AppError('bad-context', 'Open this from a request.');
     const [seen, state] = await Promise.all([requestForUser(key), issuePinState(key)]);
     if (portalId && portalId !== seen.serviceDeskId) throw new AppError('no-access', 'This request is not available.');
-    return { projectId: state.projectId, properties: state.properties };
+    return { projectId: state.projectId, properties: state.properties, portalId: seen.serviceDeskId, key };
   }
-  if (ctx.moduleKey === PORTAL_CREATE) {
+  if (ctx.moduleKey === PORTAL_CREATE || ctx.moduleKey === PORTAL_JOBS) {
     if (!/^[1-9][0-9]*$/.test(portalId)) throw new AppError('bad-context', 'Open this from a portal.');
-    return { projectId: await portalProjectForUser(portalId) };
+    return { projectId: await portalProjectForUser(portalId), portalId };
   }
   throw new AppError('bad-context', 'Open this from a portal.');
 }
@@ -322,18 +354,64 @@ define('portalPlan', async (req) => {
 
 // Блок «Where on the floor» в заявке: план с булавкой только этой заявки.
 define('portalRequest', async (req) => {
-  const { projectId, properties } = await portalScope(req);
-  const building = await loadBuilding(projectId);
+  const { projectId, properties, key } = await portalScope(req);
+  const [building, job] = await Promise.all([loadBuilding(projectId), firmJobOf(projectId, key, properties, req.context)]);
   const pin = pinOf(properties);
   const floor = pin && building.floors.find((f) => f.id === pin.floor);
-  if (!floor) return { pin: null, hasFloors: building.floors.length > 0 };
+  if (!floor) return { pin: null, hasFloors: building.floors.length > 0, job };
   const near = pin.near || placeName(floor, pin.x, pin.y);
   return {
     pin: { x: pin.x, y: pin.y },
     near: near || null,
     floor: { id: floor.id, name: floor.name, w: floor.plan.w, h: floor.plan.h },
     plan: await planPayload(floor),
+    job,
   };
+});
+
+// The job of a request for the person who opened it, only when they are in the firm it was sent to
+// (others see nothing of it here): the firm, the state and the reason of a return.
+async function firmJobOf(projectId, key, properties, context) {
+  const job = readJob((properties || {})[JOB_KEY]);
+  const accountId = context && context.accountId;
+  if (!job || !accountId || !(await isMemberOf(job.orgId, accountId))) return null;
+  const { names } = await deskOrgNames(projectId);
+  return { key, firm: names[job.orgId] || '', state: job.state, returnNote: job.state === 'returned' ? job.returnNote || null : null };
+}
+
+// ——— The firm in the portal ———
+// The block "Jobs for <firm>" on the portal page: only for a member of a firm of the building's trade table that has
+// requests sent to it; for anyone else — nothing (the page draws no block). Requests are those the person sees
+// (all requests of their organizations in this portal); their pins and jobs are read as the app.
+define('portalJobs', async (req) => {
+  const { projectId, portalId } = await portalScope(req);
+  const accountId = req.context && req.context.accountId;
+  const building = await loadBuilding(projectId);
+  const trades = [...new Set((building.trades || []).filter((t) => t && t.orgId != null).map((t) => String(t.orgId)))];
+  if (!trades.length || !accountId) return { firms: [] };
+  const member = await Promise.all(trades.map((id) => isMemberOf(id, accountId)));
+  const mine = trades.filter((_, i) => member[i]);
+  if (!mine.length) return { firms: [] };
+  const [keys, desk] = await Promise.all([orgRequestKeys(portalId), deskOrgNames(projectId)]);
+  const chunks = [];
+  for (let i = 0; i < keys.length; i += 100) chunks.push(keys.slice(i, i + 100));
+  const issues = (await Promise.all(chunks.map((c) => issuesByKeys(c, api.asApp())))).flat();
+  const rows = issues.map(toPlanRow)
+    .filter((r) => r.job && mine.includes(r.job.orgId) && r.status.group !== 'done' && r.key !== building.plansIssue)
+    .map(({ key, summary, status, pin, job }) => ({
+      key, summary, status,
+      pin: pin && building.floors.some((f) => f.id === pin.floor) ? { floor: pin.floor, x: pin.x, y: pin.y } : null,
+      job: { orgId: job.orgId, state: job.state, lead: job.lead || key, at: job.at, returnedAt: job.returnedAt || null, returnNote: job.returnNote || null },
+    }));
+  const firms = mine.filter((id) => rows.some((r) => r.job.orgId === id)).map((id) => ({ orgId: id, name: desk.names[id] || '' }));
+  return { firms, rows: firms.length ? rows : [], floors: firms.length ? portalFloors(building) : [], portalId };
+});
+
+// "Mark done" (a request) and "Mark job done" (the requests of a job) from the portal.
+define('markDone', async (req) => {
+  const { projectId } = await portalScope(req);
+  const desk = await deskOrgNames(projectId);
+  return markDone(projectId, req.payload, req.context && req.context.accountId, desk);
 });
 
 export const handler = resolver.getDefinitions();

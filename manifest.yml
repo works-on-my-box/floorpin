@@ -23,6 +23,16 @@ modules:
       unlicensedAccess:
         - customer
         - unlicensed
+  jiraServiceManagement:portalSubheader:
+    - key: floorpin-portal-jobs
+      resource: main
+      resolver:
+        function: resolver
+      pages:
+        - portal
+      unlicensedAccess:
+        - customer
+        - unlicensed
   trigger:
     - key: floorpin-request-created
       function: on-created

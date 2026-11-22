@@ -127,7 +127,8 @@ export function readHint(value) {
 
 export const makeKind = (kind, at) => ({ v: 1, kind, by: 'user', at });
 
-// floorpin.job: {v:1, orgId, state, returns, at, lead?, repeatOf?}; anything else — null.
+// floorpin.job: {v:1, orgId, state, returns, at, lead?, repeatOf?, doneAt?, confirmedAt?, returnedAt?, returnNote?};
+// anything else — null.
 export function readJob(value) {
   if (!isObj(value) || value.v !== 1 || typeof value.orgId !== 'string' || !/^[1-9][0-9]*$/.test(value.orgId)) return null;
   if (!JOB_STATES.includes(value.state)) return null;
@@ -138,6 +139,9 @@ export function readJob(value) {
   };
   if (typeof value.lead === 'string' && value.lead) job.lead = value.lead;
   if (typeof value.repeatOf === 'string' && value.repeatOf) job.repeatOf = value.repeatOf;
+  // the firm's side (src/firm.js): when it was marked done, confirmed, returned, and the reason of the last return
+  for (const k of ['doneAt', 'confirmedAt', 'returnedAt']) if (typeof value[k] === 'string' && value[k]) job[k] = value[k];
+  if (typeof value.returnNote === 'string' && value.returnNote) job.returnNote = value.returnNote.slice(0, 200);
   return job;
 }
 
