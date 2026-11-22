@@ -228,7 +228,7 @@ export async function putPinAsApp(issueKey, pin) {
   await call(api.asApp(), route`/rest/api/3/issue/${issueKey}/properties/${PIN_KEY}`, { method: 'PUT', json: pin });
 }
 
-// The open requests of the person's organizations in one portal (customer or agent), as the person: their keys.
+// The open requests of the person's organizations in one portal (a portal customer or a service desk agent), as the person: their keys.
 // At most 500 (pages of 50).
 export async function orgRequestKeys(serviceDeskId, who = api.asUser()) {
   const keys = [];

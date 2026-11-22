@@ -160,7 +160,7 @@ async function requestsAsApp(keys) {
   return new Map(((j && j.issues) || []).map((i) => [i.key, i]));
 }
 
-// The portal request as the person sees it (customer or agent): its service desk, or null when it is not theirs.
+// The portal request as the person sees it (a portal customer or a service desk agent): its service desk, or null when it is not theirs.
 async function visibleDesk(key) {
   try {
     const r = await call(env.user(), route`/rest/servicedeskapi/request/${key}`);
