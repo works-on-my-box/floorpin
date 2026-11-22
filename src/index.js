@@ -6,7 +6,7 @@ import { NeedsAuthenticationError } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import {
   buildingKey, normalizeBuilding, floorInputError, withFloor, makePin, readPin, ISSUE_KEY_RE,
-  pinOf, nearestLabel, migrationStep, portalFloors,
+  pinOf, placeName, migrationStep, portalFloors,
 } from './logic';
 import {
   AppError, myProjectPermissions, searchOpenIssues, issueInProject, putPin, createPlansIssue, attachPlan, planBytes,
@@ -327,7 +327,7 @@ define('portalRequest', async (req) => {
   const pin = pinOf(properties);
   const floor = pin && building.floors.find((f) => f.id === pin.floor);
   if (!floor) return { pin: null, hasFloors: building.floors.length > 0 };
-  const near = pin.near || nearestLabel(floor.labels, pin.x, pin.y, floor.plan.w, floor.plan.h);
+  const near = pin.near || placeName(floor, pin.x, pin.y);
   return {
     pin: { x: pin.x, y: pin.y },
     near: near || null,

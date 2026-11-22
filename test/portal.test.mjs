@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  FORM_PIN_KEY, PIN_KEY, formSubmission, readFormPin, readPin, pinOf, nearestLabel, pinFromForm, migrationStep,
+  FORM_PIN_KEY, PIN_KEY, formSubmission, readFormPin, readPin, pinOf, nearestLabel, placeName, pinFromForm, migrationStep,
   portalFloors, toIssueRow,
 } from '../src/logic.js';
 import { readFileSync } from 'node:fs';
@@ -98,4 +98,47 @@ test('portalFloors gives names and sizes only, no attachment ids', () => {
   assert.equal(JSON.stringify(portalFloors(building)).includes('10106'), false);
   assert.deepEqual(portalFloors({ floors: [] }), []);
   assert.deepEqual(portalFloors(null), []);
+});
+
+// The sample's Level 3, with its room outlines and labels (sample/marrowby-house.json).
+const sampleL3 = (() => {
+  const d = JSON.parse(readFileSync(new URL('../sample/marrowby-house.json', import.meta.url), 'utf8'));
+  const f = d.floors.find((x) => x.id === 'L3');
+  return { id: 'f3', name: 'Level 3', order: 2, plan: { attachmentId: '1', w: f.plan.w, h: f.plan.h }, labels: f.labels, rooms: f.rooms };
+})();
+
+test('placeName: the room the pin is in, not the nearest label of a room next to it', () => {
+  // the spot of FAC-308 (21 Nov): inside 3.07 Open plan, but nearer to the label of the WC next door
+  assert.equal(nearestLabel(sampleL3.labels, 0.298, 0.399, 2000, 1250), 'WC');
+  assert.equal(placeName(sampleL3, 0.298, 0.399), '3.07 Open plan');
+  assert.equal(placeName(sampleL3, 0.65, 0.52), 'Kitchen 3E');
+  // no outlines on the floor, or the point is outside all of them — the nearest label, as before
+  assert.equal(placeName({ ...sampleL3, rooms: undefined }, 0.298, 0.399), 'WC');
+  assert.equal(placeName({ ...sampleL3, rooms: [] }, 0.298, 0.399), 'WC');
+  assert.equal(placeName(sampleL3, 0.02, 0.02), '3.01 Partner office');
+  assert.equal(placeName(building.floors[1], 0.65, 0.52), 'Kitchen 2E');
+  assert.equal(placeName(building.floors[0], 0.5, 0.5), null);
+  assert.equal(placeName(null, 0.5, 0.5), null);
+});
+
+test('placeName: overlapping outlines give the smallest room; a broken outline is skipped', () => {
+  const floor = {
+    plan: { w: 1000, h: 1000 }, labels: [{ x: 0.9, y: 0.9, text: 'Far' }],
+    rooms: [
+      { label: 'Booth', x0: 0.4, y0: 0.6, x1: 0.2, y1: 0.4 }, // corners in any order
+      { label: 'Hall', x0: 0, y0: 0, x1: 1, y1: 1 },
+      { label: 'Broken', x0: 'a', y0: 0, x1: 1, y1: 1 },
+      { label: '  ', x0: 0.25, y0: 0.45, x1: 0.35, y1: 0.55 },
+    ],
+  };
+  assert.equal(placeName(floor, 0.3, 0.5), 'Booth');
+  assert.equal(placeName(floor, 0.8, 0.2), 'Hall');
+});
+
+test('pinFromForm names the room the tenant tapped', () => {
+  const b = { v: 1, floors: [sampleL3] };
+  assert.deepEqual(pinFromForm({ v: 1, floor: 'f3', x: 0.298, y: 0.399 }, b), { v: 1, floor: 'f3', x: 0.298, y: 0.399, near: '3.07 Open plan' });
+  // a pin that already has its place name keeps it (the migration does not touch an existing floorpin.pin)
+  assert.deepEqual(migrationStep({ [FORM_PIN_KEY]: formSubmission({ floor: 'f3', x: 0.298, y: 0.399 }), [PIN_KEY]: { v: 1, floor: 'f3', x: 0.298, y: 0.399, near: 'WC' } }, b),
+    { action: 'skip', reason: 'has-pin' });
 });

@@ -134,13 +134,31 @@ export function nearestLabel(labels, x, y, w = 1, h = 1) {
   return best;
 }
 
-// Булавка формы в модели floorpin.pin: этаж есть в здании, доли в пределах 0…1, near — ближайшая подпись.
+// The name of the place of a point on a floor: the room whose outline holds it (the smallest one when outlines
+// overlap); no outlines on the floor, or the point is outside all of them — the nearest label.
+export function placeName(floor, x, y) {
+  let best = null;
+  let bestArea = Infinity;
+  for (const r of (floor && Array.isArray(floor.rooms) ? floor.rooms : [])) {
+    if (!isObj(r) || typeof r.label !== 'string' || !r.label.trim() || ![r.x0, r.y0, r.x1, r.y1].every(finite)) continue;
+    const [x0, x1] = r.x0 <= r.x1 ? [r.x0, r.x1] : [r.x1, r.x0];
+    const [y0, y1] = r.y0 <= r.y1 ? [r.y0, r.y1] : [r.y1, r.y0];
+    if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+    const area = (x1 - x0) * (y1 - y0);
+    if (area < bestArea) { bestArea = area; best = r.label.trim().slice(0, NEAR_MAX); }
+  }
+  if (best) return best;
+  const plan = (floor && floor.plan) || {};
+  return nearestLabel(floor && floor.labels, x, y, plan.w, plan.h);
+}
+
+// Булавка формы в модели floorpin.pin: этаж есть в здании, доли в пределах 0…1, near — помещение или ближайшая подпись.
 export function pinFromForm(formPin, building) {
   if (!formPin) return null;
   const floor = ((building && building.floors) || []).find((f) => f.id === formPin.floor);
   if (!floor) return null;
   const pin = makePin(floor.id, formPin.x, formPin.y);
-  const near = nearestLabel(floor.labels, pin.x, pin.y, floor.plan && floor.plan.w, floor.plan && floor.plan.h);
+  const near = placeName(floor, pin.x, pin.y);
   if (near) pin.near = near;
   return pin;
 }

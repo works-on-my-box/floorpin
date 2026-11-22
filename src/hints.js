@@ -2,7 +2,7 @@
 // or guessed from trade words in its text), requests around one spot (on a floor and at the same point on the floors
 // next to it), groups of one kind of work there, the firm from the building's trade table, the fit-out warranty and
 // possible repeats of finished work. Pure functions shared by the server and the page: no network, no platform calls.
-import { nearestLabel, pinOf, toIssueRow } from './logic.js';
+import { placeName, pinOf, toIssueRow } from './logic.js';
 
 export const KIND_KEY = 'floorpin.kind';
 export const JOB_KEY = 'floorpin.job';
@@ -299,7 +299,7 @@ export function groupHints(rows, building, orgNames) {
         : `${n} open ${kindText(kind)} ${requestsWord(n)} close together on ${names[0]}`;
       const basis = members.map((r) => {
         const f = geo.byId.get(r.pin.floor);
-        const place = r.pin.near || nearestLabel(f.labels, r.pin.x, r.pin.y, f.plan && f.plan.w, f.plan && f.plan.h);
+        const place = r.pin.near || placeName(f, r.pin.x, r.pin.y);
         return { key: r.key, floor: r.pin.floor, text: [r.key, f.name, place, r.summary].filter(Boolean).join(' · ') };
       });
       hints.push({

@@ -259,3 +259,19 @@ test('sending a job: what the page may ask for, and which requests can go', () =
   assert.match(jobIssueProblem(issue({ fields: { project: { id: '10006' } } }), '10235', 'FPLAB-9'), /not a request/);
   assert.match(jobIssueProblem({ ...issue(), key: 'FPLAB-9' }, '10235', 'FPLAB-9'), /not a request/);
 });
+
+test('basis: a pin without a place name is named by the room it is in; a stored place name stays as it is', () => {
+  const b = sampleBuilding();
+  b.floors = b.floors.map((f) => ({ ...f, rooms: data.floors.find((d) => FLOOR_OF[d.id] === f.id).rooms }));
+  // three plumbing requests in 3.07 Open plan on Level 3, by the WC wall: the nearest label is the WC's
+  const at = (key, x, y, near) => ({
+    key, summary: `Leak ${key}`, status: { name: 'To Do', group: 'todo' }, pin: { v: 1, floor: 'f3', x, y, ...(near ? { near } : {}) },
+    kind: { v: 1, kind: 'plumbing', by: 'user', at: null }, words: { kind: null, words: [] }, job: null,
+  });
+  const [g] = groupHints([at('FPLAB-1', 0.298, 0.399), at('FPLAB-2', 0.31, 0.41), at('FPLAB-3', 0.3, 0.42, 'WC')], b, ORG_NAMES);
+  assert.deepEqual(g.basis.map((x) => x.text), [
+    'FPLAB-1 · Level 3 · 3.07 Open plan · Leak FPLAB-1',
+    'FPLAB-2 · Level 3 · 3.07 Open plan · Leak FPLAB-2',
+    'FPLAB-3 · Level 3 · WC · Leak FPLAB-3',
+  ]);
+});
