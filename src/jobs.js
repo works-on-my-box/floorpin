@@ -4,10 +4,11 @@
 // (customers get no message) and floorpin.job is written. The status of the request is not changed.
 // Each step first checks what is already done, so a repeated call adds nothing twice.
 import api, { route } from '@forge/api';
-import { AppError, call } from './jira.js';
-import { PIN_KEY, FORM_PIN_KEY } from './logic.js';
+import { AppError, call, issuesByKeys, firmRequestIds, deskOrgNames } from './jira.js';
+import { PIN_KEY, FORM_PIN_KEY, portalFloors } from './logic.js';
 import {
   JOB_KEY, JOB_MAX, readJob, makeJob, jobComment, withOrg, jobRequestError, jobIssueProblem, sortKeys, adfText, isTradeOrg,
+  toPlanRow,
 } from './hints.js';
 import { serviceFieldIds } from './sample.js';
 import {
@@ -252,4 +253,51 @@ export async function viewingState(record, accountId) {
   const firms = ((record && record.orgs) || []).filter((o) => o.role === 'contractor').map((o) => ({ orgId: String(o.id), name: o.name }));
   const viewing = accountId ? await Promise.all(firms.map((f) => isMemberOf(f.orgId, accountId))) : firms.map(() => false);
   return { firms: firms.map((f, i) => ({ ...f, viewing: viewing[i] })) };
+}
+
+// ——— The firm in the portal ———
+// The block "Jobs for <firm>" on the portal page: only for a member of a firm of the building's trade table (checked
+// by the organization's list of users) that has requests sent to it; anyone else gets {firms: []} before a request is
+// read. The requests are read as the app, their keys from two places: a search by the Organizations field and the
+// keys of the sample record (the search misses requests of JSM on a fresh site for some minutes; the person's own
+// list of their organizations' requests missed a new organization for over ten minutes on 22 Nov). A request is
+// shown only while the project shares it with the firm: its job is at one of the person's firms, that same
+// organization is in its Organizations field, it is open, of this project and not the plans' request.
+// loadRecord — the sample record sample:<projectId> (or null), read only for a member.
+const fieldOrgs = (value) => (Array.isArray(value) ? value : [])
+  .map((o) => (o && typeof o === 'object' ? o.id : o)).filter((id) => id != null).map(String);
+
+export async function firmPortal(projectId, portalId, accountId, building, loadRecord) {
+  const trades = [...new Set(((building && building.trades) || []).filter((t) => t && t.orgId != null).map((t) => String(t.orgId)))];
+  if (!trades.length || !accountId) return { firms: [] };
+  const member = await Promise.all(trades.map((id) => isMemberOf(id, accountId)));
+  const mine = trades.filter((_, i) => member[i]);
+  if (!mine.length) return { firms: [] };
+  const field = await organizationsField();
+  const [found, record, desk] = await Promise.all([
+    firmRequestIds(projectId, mine, field, env.app()), loadRecord(), deskOrgNames(projectId, env.app()),
+  ]);
+  const sampleKeys = ((record && record.issues) || []).filter((k) => typeof k === 'string' && KEY_RE.test(k));
+  const ids = [...new Set([...found, ...sampleKeys])];
+  const chunks = [];
+  for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
+  const seen = new Set(); // a request can come both by id from the search and by key from the record
+  const issues = (await Promise.all(chunks.map((c) => issuesByKeys(c, env.app(), ['project', field])))).flat()
+    .filter((i) => i && !seen.has(i.key) && seen.add(i.key));
+  const rows = issues
+    .filter((i) => {
+      const f = i.fields || {};
+      const job = readJob((i.properties || {})[JOB_KEY]);
+      return job && mine.includes(job.orgId) && fieldOrgs(f[field]).includes(job.orgId)
+        && f.project && String(f.project.id) === String(projectId) && i.key !== building.plansIssue;
+    })
+    .map(toPlanRow)
+    .filter((r) => r.status.group !== 'done')
+    .map(({ key, summary, status, pin, job }) => ({
+      key, summary, status,
+      pin: pin && building.floors.some((f) => f.id === pin.floor) ? { floor: pin.floor, x: pin.x, y: pin.y } : null,
+      job: { orgId: job.orgId, state: job.state, lead: job.lead || key, at: job.at, returnedAt: job.returnedAt || null, returnNote: job.returnNote || null },
+    }));
+  const firms = mine.filter((id) => rows.some((r) => r.job.orgId === id)).map((id) => ({ orgId: id, name: desk.names[id] || '' }));
+  return { firms, rows: firms.length ? rows : [], floors: firms.length ? portalFloors(building) : [], portalId };
 }

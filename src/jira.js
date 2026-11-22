@@ -49,14 +49,39 @@ export async function isServiceProject(projectId) {
 }
 
 // Заявки по ключам, без поиска (на свежем сайте поиск первые минуты не видит заявок JSM) — от имени пользователя.
-// The check of the requests reads them as the app (who).
-export async function issuesByKeys(keys, who = api.asUser()) {
+// The check of the requests reads them as the app (who); the firm's block in the portal also asks for more fields.
+// A key that is no longer on the site is left out of the answer.
+export async function issuesByKeys(keys, who = api.asUser(), extraFields = []) {
   if (!keys.length) return [];
   const j = await call(who, route`/rest/api/3/issue/bulkfetch`, {
     method: 'POST',
-    json: { issueIdsOrKeys: keys.slice(0, 100), fields: ROW_FIELDS, properties: ROW_PROPS },
+    json: { issueIdsOrKeys: keys.slice(0, 100), fields: [...ROW_FIELDS, ...extraFields], properties: ROW_PROPS },
   });
   return (j && j.issues) || [];
+}
+
+// The ids of the open requests of the project whose Organizations field holds one of these organizations — as the
+// app. The field goes into the query by its number (cf[…]): its name differs between sites and languages.
+// Pages of PAGE_SIZE, at most FIRM_MAX ids.
+export const FIRM_MAX = 500;
+export async function firmRequestIds(projectId, orgIds, fieldId, who = api.asApp()) {
+  const id = Number(projectId);
+  const num = /^customfield_([1-9][0-9]*)$/.exec(String(fieldId || ''));
+  if (!Number.isInteger(id) || id <= 0 || !num) throw new Error('bad project id or field');
+  const orgs = [...new Set((orgIds || []).map(String).filter((o) => /^[1-9][0-9]*$/.test(o)))];
+  if (!orgs.length) return [];
+  const jql = `project = ${id} AND cf[${num[1]}] in (${orgs.join(', ')}) AND statusCategory != Done ORDER BY created DESC`;
+  const ids = [];
+  let token = null;
+  do {
+    const page = await call(who, route`/rest/api/3/search/jql`, {
+      method: 'POST',
+      json: { jql, maxResults: PAGE_SIZE, fields: ['id'], ...(token ? { nextPageToken: token } : {}) },
+    });
+    ids.push(...((page && page.issues) || []).map((i) => String(i.id)));
+    token = page && page.isLast === false && page.nextPageToken ? page.nextPageToken : null;
+  } while (token && ids.length < FIRM_MAX);
+  return ids.slice(0, FIRM_MAX);
 }
 
 // Finished requests of the project, newest first, at most 300, with the same fields — as the person.
@@ -83,17 +108,17 @@ export async function putKind(issueKey, value) {
 }
 
 // Organizations of the service project of a Jira project: {id: name}; not a service project — {}.
-export async function deskOrgNames(projectId) {
+export async function deskOrgNames(projectId, who = api.asApp()) {
   let sd;
   try {
-    sd = await call(api.asApp(), route`/rest/servicedeskapi/servicedesk/projectId:${projectId}`);
+    sd = await call(who, route`/rest/servicedeskapi/servicedesk/projectId:${projectId}`);
   } catch (e) {
     if (e.code === 'not-found') return { serviceDeskId: null, names: {} };
     throw e;
   }
   const names = {};
   for (let start = 0; start < 1000;) {
-    const page = await call(api.asApp(), route`/rest/servicedeskapi/servicedesk/${String(sd.id)}/organization?start=${start}&limit=50`);
+    const page = await call(who, route`/rest/servicedeskapi/servicedesk/${String(sd.id)}/organization?start=${start}&limit=50`);
     const vals = (page && page.values) || [];
     for (const o of vals) names[String(o.id)] = String(o.name || '');
     if (!page || page.isLastPage !== false || !vals.length) break;
@@ -226,18 +251,4 @@ export async function issuePinState(issueKey) {
 
 export async function putPinAsApp(issueKey, pin) {
   await call(api.asApp(), route`/rest/api/3/issue/${issueKey}/properties/${PIN_KEY}`, { method: 'PUT', json: pin });
-}
-
-// The open requests of the person's organizations in one portal (a portal customer or a service desk agent), as the person: their keys.
-// At most 500 (pages of 50).
-export async function orgRequestKeys(serviceDeskId, who = api.asUser()) {
-  const keys = [];
-  for (let start = 0; start < 500;) {
-    const page = await call(who, route`/rest/servicedeskapi/request?requestOwnership=ALL_ORGANIZATIONS&requestStatus=OPEN_REQUESTS&serviceDeskId=${String(serviceDeskId)}&start=${start}&limit=50`);
-    const vals = (page && page.values) || [];
-    for (const r of vals) if (r && typeof r.issueKey === 'string') keys.push(r.issueKey);
-    if (!page || page.isLastPage !== false || !vals.length) break;
-    start += vals.length;
-  }
-  return [...new Set(keys)];
 }

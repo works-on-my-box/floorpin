@@ -1,31 +1,46 @@
 // The firm's side on Jira in memory (env of src/jobs.js): marked done by a member only, from the portal it is seen in;
 // confirmed (internal comment) or returned (public comment, returns + 1) by the building team; nothing twice on a
-// repeated call, a new round gets its own comment; "View as" only for a sample contractor firm.
+// repeated call, a new round gets its own comment; "View as" only for a sample contractor firm; the firm's block in
+// the portal shows only the requests the project shares with the person's firm.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { env, markDone, teamStep, setViewing, viewingState } from '../src/jobs.js';
+import { env, markDone, teamStep, setViewing, viewingState, firmPortal, resetFieldCache } from '../src/jobs.js';
 import { JOB_KEY, makeJob } from '../src/hints.js';
+import { PIN_KEY } from '../src/logic.js';
 
 const P = '10235';
 const DESK = { serviceDeskId: '46', names: { 57: 'Tessmere Air', 56: 'Tarnfield Plumbing & Heating', 52: 'Orrinwell Partners' } };
 const ME = 'acc-judge';
+// The Organizations field of the fake site: found by its type, its name is in another language.
+const ORG_FIELD = 'customfield_10002';
 
 function fakeJira() {
-  const s = { issues: new Map(), members: { 57: ['acc-tech'], 56: [], 52: [] }, hidden: new Set(), log: [], clock: 0 };
-  const add = (key, { project = P, desk = '46', job = makeJob({ orgId: '57', lead: 'FPLAB-156', at: '2026-11-22T03:00:00.000Z' }) } = {}) => s.issues.set(key, {
-    project, desk, status: { name: 'To Do', statusCategory: { key: 'new' } }, props: job ? { [JOB_KEY]: job } : {}, comments: [],
+  const s = { issues: new Map(), members: { 57: ['acc-tech'], 56: [], 52: [] }, hidden: new Set(), unindexed: new Set(), log: [], jql: [], clock: 0 };
+  const add = (key, {
+    project = P, desk = '46', job = makeJob({ orgId: '57', lead: 'FPLAB-156', at: '2026-11-22T03:00:00.000Z' }),
+    orgs = job ? [job.orgId] : [], done = false, pin = null,
+  } = {}) => s.issues.set(key, {
+    key, id: String(60000 + Number(key.split('-')[1])), project, desk, orgs: orgs.map(String), summary: `Request ${key}`,
+    status: done ? { name: 'Done', statusCategory: { key: 'done' } } : { name: 'To Do', statusCategory: { key: 'new' } },
+    props: { ...(job ? { [JOB_KEY]: job } : {}), ...(pin ? { [PIN_KEY]: pin } : {}) }, comments: [],
   });
+  const byIdOrKey = (k) => (s.issues.has(k) ? k : [...s.issues.keys()].find((key) => s.issues.get(key).id === k));
   const res = (status, body) => ({ ok: status < 300, status, text: async () => (body === undefined ? '' : JSON.stringify(body)) });
   function handle(who, method, url, body) {
     const [p, q = ''] = url.split('?');
     let m;
     if (method === 'POST' && p === '/rest/api/3/issue/bulkfetch') {
-      const issues = body.issueIdsOrKeys.filter((k) => s.issues.has(k) && (who === 'app' || !s.hidden.has(k))).map((k) => {
+      assert.ok(body.issueIdsOrKeys.length <= 100, 'bulk fetch takes at most 100');
+      const keys = body.issueIdsOrKeys.map(byIdOrKey).filter((k) => k && (who === 'app' || !s.hidden.has(k)));
+      const issues = keys.map((k) => {
         const it = s.issues.get(k);
+        const all = { project: { id: it.project }, status: it.status, summary: it.summary, description: null, [ORG_FIELD]: it.orgs.map((id) => ({ id, name: `Org ${id}` })) };
+        const fields = Object.fromEntries(body.fields.filter((f) => f in all).map((f) => [f, all[f]]));
         const properties = Object.fromEntries(body.properties.filter((pk) => pk in it.props).map((pk) => [pk, it.props[pk]]));
-        return { key: k, fields: { project: { id: it.project }, status: it.status }, properties };
+        return { id: it.id, key: k, fields, properties };
       });
-      return res(200, { issues, issueErrors: [] });
+      const issueErrors = body.issueIdsOrKeys.filter((k) => !byIdOrKey(k)).map((k) => ({ issueIdsOrKeys: [k], status: 404 }));
+      return res(200, { issues, issueErrors });
     }
     if ((m = /^\/rest\/servicedeskapi\/request\/([A-Z]+-\d+)$/.exec(p)) && method === 'GET') {
       assert.equal(who, 'user', 'the portal request is seen as the person');
@@ -58,6 +73,30 @@ function fakeJira() {
       s.issues.get(m[1]).props[JOB_KEY] = body;
       return res(200, {});
     }
+    if (method === 'GET' && p === '/rest/api/3/field') {
+      return res(200, [
+        { id: 'summary', name: 'Summary', schema: { type: 'string' } },
+        { id: ORG_FIELD, name: 'Organisationen', schema: { type: 'array', custom: 'com.atlassian.servicedesk:sd-customer-organizations' } },
+      ]);
+    }
+    if (method === 'POST' && p === '/rest/api/3/search/jql') {
+      // only the query of the firm's block: the field by its number, open requests of one project
+      s.jql.push(body.jql);
+      m = /^project = (\d+) AND cf\[10002\] in \(([\d, ]+)\) AND statusCategory != Done ORDER BY created DESC$/.exec(body.jql);
+      assert.ok(m, `fake Jira: unexpected query ${body.jql}`);
+      assert.deepEqual(body.fields, ['id']);
+      const orgs = m[2].split(', ');
+      const hits = [...s.issues.values()].filter((it) => it.project === m[1] && it.status.statusCategory.key !== 'done'
+        && it.orgs.some((o) => orgs.includes(o)) && !s.unindexed.has(it.key));
+      const from = Number(body.nextPageToken || 0);
+      const page = hits.slice(from, from + body.maxResults);
+      const more = from + page.length < hits.length;
+      return res(200, { issues: page.map((it) => ({ id: it.id })), isLast: !more, ...(more ? { nextPageToken: String(from + page.length) } : {}) });
+    }
+    if (method === 'GET' && p === `/rest/servicedeskapi/servicedesk/projectId:${P}`) return res(200, { id: '46', projectId: P });
+    if (method === 'GET' && p === '/rest/servicedeskapi/servicedesk/46/organization') {
+      return res(200, { values: Object.entries(DESK.names).map(([id, name]) => ({ id, name })), isLastPage: true });
+    }
     throw new Error(`fake Jira: no route ${who} ${method} ${url}`);
   }
   const as = (who) => ({
@@ -81,6 +120,7 @@ beforeEach(() => {
   // every call of now() is one minute later
   env.now = () => new Date(Date.parse('2026-11-22T04:00:00.000Z') + 60000 * (minute++)).toISOString();
   env.sleep = async () => {};
+  resetFieldCache();
   for (const k of ['FPLAB-156', 'FPLAB-157', 'FPLAB-158']) j.add(k);
 });
 
@@ -245,4 +285,85 @@ test('View as: only a contractor organization the sample created; the state list
   assert.deepEqual(await viewingState(record, ME), { firms: [{ orgId: '57', name: 'Tessmere Air', viewing: false }] });
   await setViewing(record, '57', ME, true);
   assert.deepEqual(await viewingState(record, ME), { firms: [{ orgId: '57', name: 'Tessmere Air', viewing: true }] });
+});
+
+// ——— The firm's block in the portal (firmPortal) ———
+const BUILDING = {
+  v: 1,
+  plansIssue: 'FPLAB-9',
+  floors: [{ id: 'f4', name: 'Level 4', order: 0, plan: { attachmentId: '10107', w: 2000, h: 1250 }, labels: [] }],
+  trades: [{ kind: 'hvac', orgId: '57' }, { kind: 'plumbing', orgId: '56' }],
+};
+const AT = '2026-11-22T03:00:00.000Z';
+const record = (issues) => async () => ({ issues });
+const portal = (accountId, loadRecord = record([])) => firmPortal(P, '46', accountId, BUILDING, loadRecord);
+const shown = (r) => r.rows.map((x) => x.key).sort();
+const reads = () => j.s.log.filter((l) => /bulkfetch|search\/jql/.test(l));
+
+test('the portal: a member of the firm sees the requests sent to it, not those of another firm', async () => {
+  j.s.members[57].push(ME);
+  j.s.members[56].push('acc-plumber');
+  j.add('FPLAB-156', { pin: { v: 1, floor: 'f4', x: 0.5, y: 0.25 } });
+  j.add('FPLAB-160', { job: makeJob({ orgId: '56', lead: 'FPLAB-160', at: AT }) }); // another firm, in the sample record
+  j.add('FPLAB-161', { job: makeJob({ orgId: '56', lead: 'FPLAB-161', at: AT }), orgs: ['56', '57'] }); // another firm's, shared with both
+  j.add('FPLAB-9', { orgs: ['57'] }); // the plans' request
+  const r = await portal(ME, record(['FPLAB-160', 'FPLAB-9']));
+  assert.deepEqual(r.firms, [{ orgId: '57', name: 'Tessmere Air' }]);
+  assert.deepEqual(shown(r), ['FPLAB-156', 'FPLAB-157', 'FPLAB-158']);
+  assert.deepEqual(r.rows.find((x) => x.key === 'FPLAB-156'), {
+    key: 'FPLAB-156', summary: 'Request FPLAB-156', status: { name: 'To Do', group: 'todo' }, pin: { floor: 'f4', x: 0.5, y: 0.25 },
+    job: { orgId: '57', state: 'sent', lead: 'FPLAB-156', at: AT, returnedAt: null, returnNote: null },
+  });
+  assert.deepEqual([r.floors, r.portalId], [[{ id: 'f4', name: 'Level 4', w: 2000, h: 1250 }], '46']);
+  // the search: the field by its number, the person's firm only; every request read as the app
+  assert.deepEqual(j.s.jql, [`project = ${P} AND cf[10002] in (57) AND statusCategory != Done ORDER BY created DESC`]);
+  assert.ok(reads().length && reads().every((l) => l.startsWith('app ')));
+  // the other firm sees its own
+  const other = await portal('acc-plumber', record(['FPLAB-160']));
+  assert.deepEqual(other.firms, [{ orgId: '56', name: 'Tarnfield Plumbing & Heating' }]);
+  assert.deepEqual(shown(other), ['FPLAB-160', 'FPLAB-161']);
+});
+
+test('the portal: not a member of a firm — nothing, and no request is read', async () => {
+  let loaded = 0;
+  const rec = async () => { loaded += 1; return { issues: ['FPLAB-156'] }; };
+  assert.deepEqual(await portal(ME, rec), { firms: [] });
+  assert.deepEqual(await portal('', rec), { firms: [] });
+  assert.deepEqual(await firmPortal(P, '46', 'acc-tech', { ...BUILDING, trades: [] }, rec), { firms: [] });
+  assert.deepEqual([reads(), loaded], [[], 0]);
+  // a member of a firm with nothing sent to it: no block either
+  j.s.members[56].push(ME);
+  assert.deepEqual((await portal(ME, rec)).firms, []);
+});
+
+test('the portal: a request whose Organizations field no longer holds the firm is not shown, even from the sample record', async () => {
+  j.s.members[57].push(ME);
+  const g2 = record(['FPLAB-156', 'FPLAB-157', 'FPLAB-158']);
+  j.s.issues.get('FPLAB-157').orgs = ['65']; // the building team took the firm out of the request
+  assert.deepEqual(shown(await portal(ME, g2)), ['FPLAB-156', 'FPLAB-158']);
+  j.s.issues.get('FPLAB-156').orgs = [];
+  j.s.issues.get('FPLAB-158').orgs = ['56'];
+  assert.deepEqual((await portal(ME, g2)).firms, []);
+});
+
+test('the portal: a sample request the search does not see yet is shown; a key gone from the site is skipped; closed or moved — not shown', async () => {
+  j.s.members[57].push(ME);
+  for (const k of ['FPLAB-156', 'FPLAB-157', 'FPLAB-158']) j.s.unindexed.add(k);
+  j.add('FPLAB-159', { done: true });
+  j.add('FAC-7', { project: '10006' });
+  const rec = record(['FPLAB-156', 'FPLAB-157', 'FPLAB-158', 'FPLAB-999', 'FPLAB-159', 'FAC-7']);
+  assert.deepEqual(shown(await portal(ME, rec)), ['FPLAB-156', 'FPLAB-157', 'FPLAB-158']);
+  // the search alone does not see them yet
+  assert.deepEqual((await portal(ME, async () => null)).firms, []);
+  // found both ways — each request once
+  j.s.unindexed.clear();
+  assert.deepEqual(shown(await portal(ME, rec)), ['FPLAB-156', 'FPLAB-157', 'FPLAB-158']);
+});
+
+test('the portal: the search is read page by page, at most 500 requests, read in chunks of 100', async () => {
+  j.s.members[57].push(ME);
+  for (let n = 200; n < 320; n += 1) j.add(`FPLAB-${n}`);
+  assert.equal((await portal(ME, async () => null)).rows.length, 123);
+  for (let n = 320; n < 720; n += 1) j.add(`FPLAB-${n}`);
+  assert.equal((await portal(ME, async () => null)).rows.length, 500);
 });

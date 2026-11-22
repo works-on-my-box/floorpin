@@ -2,7 +2,7 @@
 // (смотреть — BROWSE_PROJECTS, менять — EDIT_ISSUES), заявки читаются от имени пользователя.
 // Ошибки возвращаются ответом {error, message, detail}, а не исключением: интерфейс их показывает, журнал Forge опаздывает.
 import Resolver from '@forge/resolver';
-import api, { NeedsAuthenticationError } from '@forge/api';
+import { NeedsAuthenticationError } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import {
   buildingKey, normalizeBuilding, floorInputError, withFloor, makePin, readPin, ISSUE_KEY_RE,
@@ -11,10 +11,10 @@ import {
 import {
   AppError, myProjectPermissions, searchOpenIssues, issueInProject, putPin, createPlansIssue, attachPlan, planBytes,
   portalProjectForUser, requestForUser, issuePinState, putPinAsApp, isServiceProject, issuesByKeys, closedIssues, putKind,
-  deskOrgNames, orgRequestKeys,
+  deskOrgNames,
 } from './jira';
 import { toPlanRow, KINDS, makeKind, readJob, JOB_KEY } from './hints';
-import { sendJob, markDone, teamStep, setViewing, viewingState, isMemberOf } from './jobs';
+import { sendJob, markDone, teamStep, setViewing, viewingState, isMemberOf, firmPortal } from './jobs';
 import { sampleKey, sampleSummary, mergeRows, ALREADY_LOADED, REMOVAL_UNFINISHED, loadGate } from './sample';
 import { startJob, currentJob, runJob, finishRemoval } from './sample-run';
 import { env as checkEnv } from './analysis';
@@ -380,35 +380,15 @@ async function firmJobOf(projectId, key, properties, context) {
 }
 
 // ——— The firm in the portal ———
-// The block "Jobs for <firm>" on the portal page: only for a member of a firm of the building's trade table that has
-// requests sent to it; for anyone else — nothing (the page draws no block). Requests are those the person sees
-// (all requests of their organizations in this portal); their pins and jobs are read as the app.
+// The block "Jobs for <firm>" on the portal page (firmPortal in src/jobs.js): only for a member of a firm of the
+// building's trade table that has requests sent to it; for anyone else — nothing (the page draws no block). The
+// firm's requests are read as the app — by the Organizations field and the keys of the sample record — and shown
+// only while the project shares them with the firm's organization.
 define('portalJobs', async (req) => {
   const { projectId, portalId } = await portalScope(req);
-  return firmPortal(projectId, portalId, req.context && req.context.accountId);
+  return firmPortal(projectId, portalId, req.context && req.context.accountId, await loadBuilding(projectId),
+    () => kvs.get(sampleKey(projectId)));
 });
-
-export async function firmPortal(projectId, portalId, accountId, user = api.asUser()) {
-  const building = await loadBuilding(projectId);
-  const trades = [...new Set((building.trades || []).filter((t) => t && t.orgId != null).map((t) => String(t.orgId)))];
-  if (!trades.length || !accountId) return { firms: [] };
-  const member = await Promise.all(trades.map((id) => isMemberOf(id, accountId)));
-  const mine = trades.filter((_, i) => member[i]);
-  if (!mine.length) return { firms: [] };
-  const [keys, desk] = await Promise.all([orgRequestKeys(portalId, user), deskOrgNames(projectId)]);
-  const chunks = [];
-  for (let i = 0; i < keys.length; i += 100) chunks.push(keys.slice(i, i + 100));
-  const issues = (await Promise.all(chunks.map((c) => issuesByKeys(c, api.asApp())))).flat();
-  const rows = issues.map(toPlanRow)
-    .filter((r) => r.job && mine.includes(r.job.orgId) && r.status.group !== 'done' && r.key !== building.plansIssue)
-    .map(({ key, summary, status, pin, job }) => ({
-      key, summary, status,
-      pin: pin && building.floors.some((f) => f.id === pin.floor) ? { floor: pin.floor, x: pin.x, y: pin.y } : null,
-      job: { orgId: job.orgId, state: job.state, lead: job.lead || key, at: job.at, returnedAt: job.returnedAt || null, returnNote: job.returnNote || null },
-    }));
-  const firms = mine.filter((id) => rows.some((r) => r.job.orgId === id)).map((id) => ({ orgId: id, name: desk.names[id] || '' }));
-  return { firms, rows: firms.length ? rows : [], floors: firms.length ? portalFloors(building) : [], portalId };
-}
 
 // "Mark done" (a request) and "Mark job done" (the requests of a job) from the portal.
 define('markDone', async (req) => {
