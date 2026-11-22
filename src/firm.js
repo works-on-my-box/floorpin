@@ -103,18 +103,24 @@ export function withProgress(jobs, rows) {
 }
 
 // ——— Returns of a firm ———
-// The returns of the firm's requests, open and finished (rows the page has read; a request counted once), whose last
-// return is no older than 90 days.
+// The returns of the firm's jobs, not of its requests: one return of a job of three requests is one return. Requests
+// sent together share a lead request and are one job (no lead — the request is a job of its own); a job counts the
+// most returns among its requests whose last return is no older than 90 days, and the firm's count is the sum over
+// its jobs, open and finished (rows the page has read; a request counted once).
 export function firmReturns(rows, orgId, nowMs, days = RETURNS_DAYS) {
   const from = nowMs - days * DAY_MS;
   const seen = new Set();
-  let n = 0;
+  const jobs = new Map(); // lead -> returns of the job
   for (const r of rows || []) {
     if (!r || !r.job || r.job.orgId !== String(orgId) || seen.has(r.key)) continue;
     seen.add(r.key);
     const at = Date.parse(r.job.returnedAt || '');
-    if (r.job.returns > 0 && Number.isFinite(at) && at >= from) n += r.job.returns;
+    if (!(r.job.returns > 0 && Number.isFinite(at) && at >= from)) continue;
+    const lead = r.job.lead || r.key;
+    jobs.set(lead, Math.max(jobs.get(lead) || 0, r.job.returns));
   }
+  let n = 0;
+  for (const returns of jobs.values()) n += returns;
   return n;
 }
 

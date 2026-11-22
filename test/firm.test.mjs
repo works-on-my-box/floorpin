@@ -128,7 +128,37 @@ test('jobs of the plan page carry their progress', () => {
   ]);
 });
 
-test('returns of a firm: the sum over its requests, open and finished, returned in the last 90 days', () => {
+test('returns of a firm are counted by job: one return of a job of three requests is one return', () => {
+  const now = Date.parse('2026-11-22T06:00:00.000Z');
+  const step = (rs, action, at) => rs.map((r) => row(r.key, jobStep(r.job, action, { now: at, member: true }).job));
+  const g2 = ['FPLAB-216', 'FPLAB-217', 'FPLAB-218'].map((k) => row(k, makeJob({ orgId: '88', lead: 'FPLAB-216', at: T0 })));
+  const once = step(step(g2, 'done', T1), 'return', T1);
+  assert.deepEqual(once.map((r) => r.job.returns), [1, 1, 1]);
+  assert.equal(firmReturns(once, '88', now), 1);
+  assert.equal(returnsLine(firmReturns(once, '88', now)), '1 return in the last 90 days');
+  // the same job returned again
+  const twice = step(step(once, 'done', T2), 'return', T2);
+  assert.equal(firmReturns(twice, '88', now), 2);
+  // after the first return one request of the job is returned again from its pin: the job's most, not the first or least
+  const again = step(once, 'done', T2).map((r) => (r.key === 'FPLAB-217' ? row(r.key, jobStep(r.job, 'return', { now: T2 }).job) : r));
+  assert.deepEqual(again.map((r) => r.job.returns), [1, 2, 1]);
+  assert.equal(firmReturns(again, '88', now), 2);
+  // one request of another job returned once — one more
+  const other = step(step([row('FPLAB-220', makeJob({ orgId: '88', lead: 'FPLAB-220', at: T0 }))], 'done', T1), 'return', T1);
+  assert.equal(firmReturns([...twice, ...other], '88', now), 3);
+  // open and finished rows of the same requests: each request once, the job once
+  assert.equal(firmReturns([...twice, ...other, ...twice], '88', now), 3);
+  // requests without a lead are jobs of their own
+  const solo = (key) => row(key, { ...readJob({ v: 1, orgId: '88', state: 'returned', returns: 1, at: T0 }), returnedAt: T2 });
+  assert.equal(firmReturns([solo('FPLAB-230'), solo('FPLAB-231')], '88', now), 2);
+  // a return older than 90 days is not counted, also inside a job with a recent one
+  const old = '2026-08-23T05:00:00.000Z';
+  const aged = (key, returns, returnedAt) => row(key, { ...makeJob({ orgId: '88', lead: 'FPLAB-240', at: T0 }), state: 'returned', returns, returnedAt });
+  assert.equal(firmReturns([aged('FPLAB-240', 2, old), aged('FPLAB-241', 2, old)], '88', now), 0);
+  assert.equal(firmReturns([aged('FPLAB-240', 3, old), aged('FPLAB-241', 1, T2)], '88', now), 1);
+});
+
+test('returns of a firm: the sum over its jobs, open and finished, returned in the last 90 days', () => {
   const now = Date.parse('2026-11-22T05:00:00.000Z');
   const ret = (key, returns, returnedAt, orgId = '57') => row(key, { ...makeJob({ orgId, lead: key, at: T0 }), state: 'returned', returns, returnedAt });
   const open = [ret('FPLAB-156', 2, T2), ret('FPLAB-157', 1, '2026-08-25T05:00:00.000Z'), row('FPLAB-158', sent()), ret('FPLAB-160', 3, T2, '53')];
