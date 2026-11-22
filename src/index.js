@@ -385,14 +385,17 @@ async function firmJobOf(projectId, key, properties, context) {
 // (all requests of their organizations in this portal); their pins and jobs are read as the app.
 define('portalJobs', async (req) => {
   const { projectId, portalId } = await portalScope(req);
-  const accountId = req.context && req.context.accountId;
+  return firmPortal(projectId, portalId, req.context && req.context.accountId);
+});
+
+export async function firmPortal(projectId, portalId, accountId, user = api.asUser()) {
   const building = await loadBuilding(projectId);
   const trades = [...new Set((building.trades || []).filter((t) => t && t.orgId != null).map((t) => String(t.orgId)))];
   if (!trades.length || !accountId) return { firms: [] };
   const member = await Promise.all(trades.map((id) => isMemberOf(id, accountId)));
   const mine = trades.filter((_, i) => member[i]);
   if (!mine.length) return { firms: [] };
-  const [keys, desk] = await Promise.all([orgRequestKeys(portalId), deskOrgNames(projectId)]);
+  const [keys, desk] = await Promise.all([orgRequestKeys(portalId, user), deskOrgNames(projectId)]);
   const chunks = [];
   for (let i = 0; i < keys.length; i += 100) chunks.push(keys.slice(i, i + 100));
   const issues = (await Promise.all(chunks.map((c) => issuesByKeys(c, api.asApp())))).flat();
@@ -405,7 +408,7 @@ define('portalJobs', async (req) => {
     }));
   const firms = mine.filter((id) => rows.some((r) => r.job.orgId === id)).map((id) => ({ orgId: id, name: desk.names[id] || '' }));
   return { firms, rows: firms.length ? rows : [], floors: firms.length ? portalFloors(building) : [], portalId };
-});
+}
 
 // "Mark done" (a request) and "Mark job done" (the requests of a job) from the portal.
 define('markDone', async (req) => {

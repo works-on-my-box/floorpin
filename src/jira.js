@@ -230,10 +230,10 @@ export async function putPinAsApp(issueKey, pin) {
 
 // The open requests of the person's organizations in one portal (customer or agent), as the person: their keys.
 // At most 500 (pages of 50).
-export async function orgRequestKeys(serviceDeskId) {
+export async function orgRequestKeys(serviceDeskId, who = api.asUser()) {
   const keys = [];
   for (let start = 0; start < 500;) {
-    const page = await call(api.asUser(), route`/rest/servicedeskapi/request?requestOwnership=ALL_ORGANIZATIONS&requestStatus=OPEN_REQUESTS&serviceDeskId=${String(serviceDeskId)}&start=${start}&limit=50`);
+    const page = await call(who, route`/rest/servicedeskapi/request?requestOwnership=ALL_ORGANIZATIONS&requestStatus=OPEN_REQUESTS&serviceDeskId=${String(serviceDeskId)}&start=${start}&limit=50`);
     const vals = (page && page.values) || [];
     for (const r of vals) if (r && typeof r.issueKey === 'string') keys.push(r.issueKey);
     if (!page || page.isLastPage !== false || !vals.length) break;
