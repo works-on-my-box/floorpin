@@ -46,7 +46,8 @@ function fakeJira() {
       return res(204);
     }
     if ((m = /^\/rest\/api\/3\/issue\/([A-Z]+-\d+)\/comment$/.exec(p)) && method === 'GET') {
-      return res(200, { comments: s.issues.get(m[1]).comments.map((c) => ({ created: c.created, body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: c.body }] }] } })) });
+      // as Jira reads wiki markup: an escaped character is shown as itself
+      return res(200, { comments: s.issues.get(m[1]).comments.map((c) => ({ created: c.created, body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: c.body.replace(/\\(.)/g, '$1') }] }] } })) });
     }
     if ((m = /^\/rest\/servicedeskapi\/request\/([A-Z]+-\d+)\/comment$/.exec(p)) && method === 'POST') {
       s.issues.get(m[1]).comments.push({ body: body.body, public: body.public, created: env.now() });
@@ -79,6 +80,7 @@ beforeEach(() => {
   env.user = () => j.user;
   // every call of now() is one minute later
   env.now = () => new Date(Date.parse('2026-11-22T04:00:00.000Z') + 60000 * (minute++)).toISOString();
+  env.sleep = async () => {};
   for (const k of ['FPLAB-156', 'FPLAB-157', 'FPLAB-158']) j.add(k);
 });
 
@@ -100,7 +102,8 @@ test('a person outside the firm cannot mark it done; nothing is written', async 
 
 test('the full round: view as the firm, done, returned with a reason, done again, confirmed, stop viewing', async () => {
   const record = { orgs: [{ id: '57', name: 'Tessmere Air', role: 'contractor' }, { id: '52', name: 'Orrinwell Partners', role: 'tenant' }] };
-  assert.deepEqual(await setViewing(record, '57', ME, true), { firm: { orgId: '57', name: 'Tessmere Air' }, viewing: true });
+  const on = await setViewing(record, '57', ME, true);
+  assert.deepEqual([on.firm, on.viewing, on.settled], [{ orgId: '57', name: 'Tessmere Air' }, true, true]);
   assert.deepEqual(j.s.members[57], ['acc-tech', ME]);
 
   const d1 = await markDone(P, { issueKeys: G2 }, ME, DESK);
@@ -140,7 +143,8 @@ test('the full round: view as the firm, done, returned with a reason, done again
   const late = await markDone(P, { issueKeys: ['FPLAB-157'] }, ME, DESK);
   assert.match(late.results[0].error, /already confirmed/);
 
-  assert.deepEqual(await setViewing(record, '57', ME, false), { firm: { orgId: '57', name: 'Tessmere Air' }, viewing: false });
+  const off = await setViewing(record, '57', ME, false);
+  assert.deepEqual([off.firm, off.viewing, off.settled], [{ orgId: '57', name: 'Tessmere Air' }, false, true]);
   assert.deepEqual(j.s.members[57], ['acc-tech']);
   // not a member any more — refused again
   j.add('FPLAB-160');
@@ -155,6 +159,16 @@ test('confirming or returning a job not marked done is refused; a return without
   await teamStep(P, 'return', { issueKeys: ['FPLAB-156'], note: '   ' }, DESK.names);
   assert.deepEqual(comments('FPLAB-156')[1], ['Returned to Tessmere Air.', true]);
   assert.equal('returnNote' in job('FPLAB-156'), false);
+});
+
+test('a reason with wiki markup is posted escaped, and a retry after a failure finds it and adds no second comment', async () => {
+  await markDone(P, { issueKeys: ['FPLAB-156'] }, 'acc-tech', DESK);
+  j.s.failJob = 'FPLAB-156';
+  const note = 'Check the *grille* [vent|https://example.com]';
+  assert.equal((await teamStep(P, 'return', { issueKeys: ['FPLAB-156'], note }, DESK.names)).results[0].ok, false);
+  assert.equal((await teamStep(P, 'return', { issueKeys: ['FPLAB-156'], note }, DESK.names)).results[0].ok, true);
+  assert.deepEqual(comments('FPLAB-156').slice(1), [['Returned to Tessmere Air: Check the \\*grille\\* \\[vent\\|https://example.com\\]', true]]);
+  assert.equal(job('FPLAB-156').returnNote, note); // kept as typed; the page shows it as text
 });
 
 test('each request is checked: another portal, hidden, another project, not at a firm', async () => {
@@ -185,6 +199,37 @@ test('after a failure half way the next call finishes without a second comment',
   assert.equal(second.results[0].ok, true);
   assert.equal(job('FPLAB-156').state, 'done');
   assert.equal(j.s.issues.get('FPLAB-156').comments.length, 1);
+});
+
+test('View as waits until the list of the organization shows the change, at most 15 s', async () => {
+  const record = { orgs: [{ id: '57', name: 'Tessmere Air', role: 'contractor' }] };
+  // the list catches up on the third read
+  let reads = 0;
+  const realApp = j.app;
+  env.app = () => ({
+    async requestJira(route, opts = {}) {
+      const url = route.value_;
+      if ((opts.method || 'GET') === 'GET' && /\/organization\/57\/user/.test(url) && (reads += 1) < 3) {
+        return { ok: true, status: 200, text: async () => JSON.stringify({ values: [{ accountId: 'acc-tech' }], isLastPage: true }) };
+      }
+      return realApp.requestJira(route, opts);
+    },
+  });
+  const slept = [];
+  env.sleep = async (ms) => { slept.push(ms); };
+  const r = await setViewing(record, '57', ME, true);
+  assert.equal(r.settled, true);
+  assert.deepEqual(slept, [1000, 1000]);
+  // never catches up: gives up after 15 waits and says so
+  env.app = () => ({
+    async requestJira(route, opts = {}) {
+      if ((opts.method || 'GET') === 'GET') return { ok: true, status: 200, text: async () => JSON.stringify({ values: [], isLastPage: true }) };
+      return realApp.requestJira(route, opts);
+    },
+  });
+  slept.length = 0;
+  const late = await setViewing(record, '57', ME, true);
+  assert.deepEqual([late.viewing, late.settled, slept.length], [true, false, 15]);
 });
 
 test('View as: only a contractor organization the sample created; the state lists the sample firms', async () => {

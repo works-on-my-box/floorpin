@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   jobStep, cleanNote, stateSince, doneComment, CONFIRM_COMMENT, returnComment, notMemberText, jobProgress, progressLine,
-  withProgress, firmReturns, returnsLine, firmJobs, isMember, NOTE_MAX,
+  withProgress, firmReturns, returnsLine, firmJobs, isMember, NOTE_MAX, wikiText, wikiDone, wikiReturn,
 } from '../src/firm.js';
 import { readJob, makeJob, jobsList } from '../src/hints.js';
 
@@ -64,6 +64,16 @@ test('stateSince: the moment of the present state, so a new round gets its own c
   assert.equal(stateSince({ ...sent(), state: 'returned', doneAt: T1, returnedAt: T2 }), T2);
   assert.equal(stateSince({ ...sent(), state: 'confirmed', confirmedAt: T2 }), T2);
   assert.equal(stateSince({ ...sent(), state: 'done' }), T0); // no time — from the sending
+});
+
+test('wiki markup in a firm name or a reason is posted escaped; a backslash goes in as a slash', () => {
+  assert.equal(wikiText('Check the *supply grille* and {noformat} [the vent|https://example.com] _again_ 3-4 pm (y) a!b #5'),
+    'Check the \\*supply grille\\* and \\{noformat\\} \\[the vent\\|https://example.com\\] \\_again\\_ 3\\-4 pm \\(y\\) a\\!b \\#5');
+  assert.equal(wikiText('C:\\temp ^x^ ~y~ +z+ ??c??'), 'C:/temp \\^x\\^ \\~y\\~ \\+z\\+ \\?\\?c\\?\\?');
+  assert.equal(wikiText('Tarnfield Plumbing & Heating'), 'Tarnfield Plumbing & Heating');
+  assert.equal(wikiReturn('A*B Air', 'too *hot*'), 'Returned to A\\*B Air: too \\*hot\\*');
+  assert.equal(wikiReturn('Tessmere Air', null), 'Returned to Tessmere Air.');
+  assert.equal(wikiDone('A_B'), 'A\\_B marked this done. The building team will check it.');
 });
 
 test('comment texts', () => {

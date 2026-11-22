@@ -58,9 +58,18 @@ export function stateSince(job) {
 }
 
 // ——— Comments ———
+// The plain text of each comment; wikiDone and wikiReturn give what is posted. The service desk API reads a comment as wiki
+// markup (22 Nov: "*x*" became bold, "[a|url]" a link, "{noformat}" a panel), so a firm's name and the reason of a
+// return go in escaped: each markup character after a backslash (shown as itself). A backslash cannot be escaped
+// ("\\" is a line break) — it goes in as "/".
+const WIKI_SPECIAL = /[*_?\-+^~{}[\]|!#()]/g;
+export const wikiText = (s) => String(s).replace(/\\/g, '/').replace(WIKI_SPECIAL, (c) => `\\${c}`);
 export const doneComment = (firm) => `${firm} marked this done. The building team will check it.`;
 export const CONFIRM_COMMENT = 'Floorpin: confirmed.';
 export const returnComment = (firm, note) => (note ? `Returned to ${firm}: ${note}` : `Returned to ${firm}.`);
+// What is posted for a comment made of fixed words and data (firm, reason): the data escaped.
+export const wikiDone = (firm) => doneComment(wikiText(firm));
+export const wikiReturn = (firm, note) => returnComment(wikiText(firm), note ? wikiText(note) : note);
 export const notMemberText = (firm) => `Only ${firm} can mark this done.`;
 
 // ——— Progress of a job ———

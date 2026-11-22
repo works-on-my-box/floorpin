@@ -11,13 +11,16 @@ import {
 } from './hints.js';
 import { serviceFieldIds } from './sample.js';
 import {
-  jobStep, stateSince, cleanNote, doneComment, CONFIRM_COMMENT, returnComment, notMemberText, isMember,
+  jobStep, stateSince, cleanNote, doneComment, CONFIRM_COMMENT, returnComment, notMemberText, isMember, wikiDone, wikiReturn,
 } from './firm.js';
 
 const KEY_RE = /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/;
 
 // The platform through env: the test swaps in Jira in memory (test/jobs.test.mjs).
-export const env = { app: () => api.asApp(), user: () => api.asUser(), now: () => new Date().toISOString() };
+export const env = {
+  app: () => api.asApp(), user: () => api.asUser(), now: () => new Date().toISOString(),
+  sleep: (ms) => new Promise((r) => { setTimeout(r, ms); }),
+};
 
 let orgFieldCache = null;
 
@@ -128,8 +131,9 @@ async function stepOne(key, job, action, opts, comment) {
   if (step.already) return { key, ok: true, already: true, job };
   if (step.refused) return { key, ok: false, refused: step.refused, error: `${key} ${step.refused}.` };
   try {
+    // comment.text — as it reads in the request (to find it again); comment.wiki — as posted (markup escaped)
     if (!(await hasCommentSince(key, comment.text, stateSince(job)))) {
-      await call(env.app(), route`/rest/servicedeskapi/request/${key}/comment`, { method: 'POST', json: { body: comment.text, public: comment.public } });
+      await call(env.app(), route`/rest/servicedeskapi/request/${key}/comment`, { method: 'POST', json: { body: comment.wiki || comment.text, public: comment.public } });
     }
     await call(env.app(), route`/rest/api/3/issue/${key}/properties/${JOB_KEY}`, { method: 'PUT', json: step.job });
     return { key, ok: true, job: step.job };
@@ -189,7 +193,7 @@ export async function markDone(projectId, payload, accountId, desk) {
     }
     if (!job) return { key, ok: false, error: `${key} is not at a firm.` };
     const firm = (desk.names && desk.names[job.orgId]) || 'the firm';
-    const r = await stepOne(key, job, 'done', { member: await memberOf(job.orgId) }, { text: doneComment(firm), public: true });
+    const r = await stepOne(key, job, 'done', { member: await memberOf(job.orgId) }, { text: doneComment(firm), wiki: wikiDone(firm), public: true });
     return r.refused === 'not-member' ? { key, ok: false, refused: r.refused, error: notMemberText(firm) } : r;
   }));
   return { results };
@@ -211,7 +215,7 @@ export async function teamStep(projectId, action, payload, orgNames) {
     const job = readJob((issue.properties || {})[JOB_KEY]);
     if (!job) return { key, ok: false, error: `${key} is not at a firm.` };
     const firm = (orgNames && orgNames[job.orgId]) || `organization ${job.orgId}`;
-    const comment = action === 'confirm' ? { text: CONFIRM_COMMENT, public: false } : { text: returnComment(firm, note), public: true };
+    const comment = action === 'confirm' ? { text: CONFIRM_COMMENT, public: false } : { text: returnComment(firm, note), wiki: wikiReturn(firm, note), public: true };
     return stepOne(key, job, action, { note }, comment);
   }));
   return { results };
@@ -225,12 +229,22 @@ export function sampleFirm(record, orgId) {
   return o && o.role === 'contractor' ? { orgId: String(o.id), name: o.name } : null;
 }
 
+// The list of an organization's users shows a change some seconds late (22 Nov: still the old list right after the
+// call, the new one 20 s later): the answer waits until the list agrees, at most VIEW_WAIT_MS, so that the portal
+// opened next already shows the firm's block. settled: false — the list had not caught up yet.
+export const VIEW_WAIT_MS = 15000;
 export async function setViewing(record, orgId, accountId, on) {
   const firm = sampleFirm(record, orgId);
   if (!firm) throw new AppError('not-sample', 'Only a firm of the sample building can be viewed this way.');
   if (!accountId) throw new AppError('no-user', 'Open this page as a signed-in user.');
   await call(env.app(), route`/rest/servicedeskapi/organization/${firm.orgId}/user`, { method: on ? 'POST' : 'DELETE', json: { accountIds: [accountId] } });
-  return { firm, viewing: await isMemberOf(firm.orgId, accountId) };
+  const t0 = Date.now();
+  let settled = (await isMemberOf(firm.orgId, accountId)) === on;
+  for (let waited = 0; !settled && waited < VIEW_WAIT_MS; waited += 1000) {
+    await env.sleep(1000);
+    settled = (await isMemberOf(firm.orgId, accountId)) === on;
+  }
+  return { firm, viewing: on, settled, waitedMs: Date.now() - t0 };
 }
 
 // The sample firms and which of them the person is in now.

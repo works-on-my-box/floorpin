@@ -288,7 +288,8 @@ export default function App({ ctx }) {
       const r = await call(on ? 'viewAs' : 'stopViewAs', { orgId });
       setViewing((v) => ({ portalPath: r.portalPath || v.portalPath, firms: v.firms.map((f) => (f.orgId === orgId ? { ...f, viewing: r.viewing } : f)) }));
       if (on && r.viewing && r.portalPath) openPage(r.portalPath).catch((e) => console.warn('[floorpin] portal', e));
-      flag('success', on ? `You see the portal as ${r.firm.name}` : `You are no longer in ${r.firm.name}`);
+      flag('success', on ? `You see the portal as ${r.firm.name}` : `You are no longer in ${r.firm.name}`,
+        r.settled === false ? 'Jira may take a few more seconds to show this in the portal.' : undefined);
     } catch (e) {
       flag('error', on ? 'The portal could not be opened as the firm' : 'You were not taken out of the firm', e.message);
     } finally {
