@@ -188,6 +188,9 @@ test('each request is checked: another portal, hidden, another project, not at a
   await assert.rejects(teamStep(P, 'confirm', { issueKeys: ['FPLAB-1', 'FPLAB-1'] }, DESK.names), /listed twice/);
   j.s.hidden.add('FPLAB-157');
   assert.match((await teamStep(P, 'confirm', { issueKeys: ['FPLAB-157'] }, DESK.names)).results[0].error, /not a request of this project you can see/);
+  j.add('FAC-6', { project: '10006', job: { ...makeJob({ orgId: '57', lead: 'FAC-6', at: '2026-11-22T03:00:00.000Z' }), state: 'done' } });
+  assert.match((await teamStep(P, 'confirm', { issueKeys: ['FAC-6'] }, DESK.names)).results[0].error, /not a request of this project you can see/);
+  assert.equal(j.s.issues.get('FAC-6').props[JOB_KEY].state, 'done');
 });
 
 test('after a failure half way the next call finishes without a second comment', async () => {
