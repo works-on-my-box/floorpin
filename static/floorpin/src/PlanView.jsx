@@ -3,11 +3,13 @@
 // A click on a pin selects it (its card opens next to the plan). A pin shows the letter of its kind of work, a ring
 // when it is at a firm; pins of a selected group are highlighted, the other pins are dimmed, and the group's pins on
 // other floors are drawn hollow on top of the pins, a little to the side (they are often at the same point).
+// The firm's side: a request back with the firm has a red ring; a confirmed one is a green pin with a tick.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toFraction, isDrag, grabOffset, dragTo, STATUS_LABELS } from '../../../src/logic.js';
 
 const PIN_PATH = 'M0 0C-1.6-5.5-10-11-10-19A10 10 0 1 1 10-19C10-11 1.6-5.5 0 0Z';
 const GHOST_SHIFT = { x: 12, y: -3 }; // px
+export const CHECK_PATH = 'M-4.6-19.2l3.1 3.2 6.2-6.6';
 
 export default function PlanView({ src, floor, pins, ghosts = [], selectedKey, canEdit, placing, onPlace, onMove, onSelect, onLoaded }) {
   const img = useRef(null);
@@ -89,11 +91,11 @@ export default function PlanView({ src, floor, pins, ghosts = [], selectedKey, c
             return (
               <g
                 key={r.key}
-                className={`fp-pin fp-pin--${r.status.group}${active ? ' fp-pin--active' : ''}${canEdit ? ' fp-pin--movable' : ''}${mark.hl ? ' fp-pin--hl' : ''}${mark.ring ? ' fp-pin--sent' : ''}${mark.dim && !active ? ' fp-pin--dim' : ''}`}
+                className={`fp-pin fp-pin--${r.status.group}${active ? ' fp-pin--active' : ''}${canEdit ? ' fp-pin--movable' : ''}${mark.hl ? ' fp-pin--hl' : ''}${mark.ring ? ' fp-pin--sent' : ''}${mark.jobState === 'returned' ? ' fp-pin--returned' : ''}${mark.jobState === 'confirmed' ? ' fp-pin--confirmed' : ''}${mark.dim && !active ? ' fp-pin--dim' : ''}`}
                 transform={`translate(${px.toFixed(1)} ${py.toFixed(1)})`}
                 tabIndex={placing ? -1 : 0}
                 role="button"
-                aria-label={`${r.key}: ${r.summary}. ${r.status.name}.${mark.kindLabel ? ` ${mark.kindLabel}.` : ''}${mark.ring ? ' At a firm.' : ''} Show details`}
+                aria-label={`${r.key}: ${r.summary}. ${r.status.name}.${mark.kindLabel ? ` ${mark.kindLabel}.` : ''}${mark.stateLabel ? ` ${mark.stateLabel}.` : mark.ring ? ' At a firm.' : ''} Show details`}
                 data-key={r.key}
                 onPointerDown={(e) => down(e, r)}
                 onPointerMove={move}
@@ -111,7 +113,8 @@ export default function PlanView({ src, floor, pins, ghosts = [], selectedKey, c
                   {mark.hl && <circle className="fp-pin-halo" cx="0" cy="-19" r="17" />}
                   {mark.ring && <circle className="fp-pin-ring" cx="0" cy="-19" r="13.5" />}
                   <path className="fp-pin-body" d={PIN_PATH} />
-                  {mark.letter ? <text className="fp-pin-letter" x="0" y="-15">{mark.letter}</text> : <circle className="fp-pin-dot" cx="0" cy="-19" r="3.6" />}
+                  {mark.jobState === 'confirmed' ? <path className="fp-pin-check" d={CHECK_PATH} />
+                    : mark.letter ? <text className="fp-pin-letter" x="0" y="-15">{mark.letter}</text> : <circle className="fp-pin-dot" cx="0" cy="-19" r="3.6" />}
                 </g>
               </g>
             );

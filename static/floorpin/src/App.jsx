@@ -1,16 +1,17 @@
 // Страница «Floor plan» проекта: выбор этажа, план с булавками, фильтры, список «Without a pin», новый этаж.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { call, flag, openIssue, planUrl } from './api.js';
+import { call, flag, openIssue, openPage, planUrl } from './api.js';
 import PlanView from './PlanView.jsx';
 import AddFloorForm from './AddFloorForm.jsx';
 import { EmptyPlanArt, PinGlyph, PlusIcon } from './icons.jsx';
 import { useSample, SampleStatus, SampleOffer, PageMenu, RemoveSampleDialog } from './Sample.jsx';
-import { HintsPanel, PinCard, KindSelect, KindLegend } from './Hints.jsx';
+import { HintsPanel, PinCard, KindSelect, KindLegend, JOB_STATE_TEXT } from './Hints.jsx';
 import { splitByPin, filterPins, countByStatus, replacePin, makePin, STATUS_LABELS } from '../../../src/logic.js';
 import {
   KINDS, KIND_LABELS, KIND_LETTERS, effectiveKind, jobsList, repeatsOf, warrantyNote,
 } from '../../../src/hints.js';
 import { pageSuggestions, needsCheck, pausedLine } from '../../../src/suggest.js';
+import { withProgress, firmReturns, returnsLine } from '../../../src/firm.js';
 
 const MAX_PAGES = 20; // до 2000 открытых заявок
 const STATUS_FILTERS = [['all', 'All open'], ['todo', STATUS_LABELS.todo], ['progress', STATUS_LABELS.progress]];
@@ -65,6 +66,9 @@ export default function App({ ctx }) {
   const [sending, setSending] = useState(null);
   const [failures, setFailures] = useState({});
   const [suggest, setSuggest] = useState({ record: null, model: null }); // the model suggestions: judged places, model state
+  const [viewing, setViewing] = useState({ firms: [], portalPath: null }); // sample firms for "View as", and which one the person is in
+  const [stepping, setStepping] = useState(null); // the job or card being confirmed or returned
+  const [viewBusy, setViewBusy] = useState(null);
   const closedAsked = useRef(false);
   const cardRef = useRef(null);
   const today = useMemo(localDate, []);
@@ -103,6 +107,12 @@ export default function App({ ctx }) {
       .catch((e) => { console.warn('[floorpin] suggestions', e); setSuggest({ record: null, model: { reason: 'unavailable' } }); });
   }, []);
 
+  const loadViewing = useCallback(() => {
+    call('viewAsState')
+      .then((r) => setViewing({ firms: r.firms || [], portalPath: r.portalPath || null }))
+      .catch((e) => { console.warn('[floorpin] view as', e); setViewing({ firms: [], portalPath: null }); });
+  }, []);
+
   const loadFirms = useCallback(() => {
     const t0 = performance.now();
     call('listFirms')
@@ -117,6 +127,7 @@ export default function App({ ctx }) {
     loadIssues();
     loadFirms();
     loadSuggest();
+    loadViewing();
     try {
       const r = await call('getBuilding');
       setBuilding(r.building);
@@ -132,7 +143,7 @@ export default function App({ ctx }) {
       setLoadError(e.message);
       setPhase('error');
     }
-  }, [floorMemo, loadIssues, loadFirms, loadSuggest]);
+  }, [floorMemo, loadIssues, loadFirms, loadSuggest, loadViewing]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -200,7 +211,7 @@ export default function App({ ctx }) {
     busy: sample.busy,
     onCheck: (again) => sample.check(again),
   };
-  const jobs = useMemo(() => jobsList(rows, orgs || {}), [rows, orgs]);
+  const jobs = useMemo(() => withProgress(jobsList(rows, orgs || {}), rows), [rows, orgs]);
   const repeats = useMemo(() => (building ? repeatsOf(rows, closed.rows, building) : {}), [rows, closed.rows, building]);
   const selection = useMemo(() => {
     if (!selected) return null;
@@ -225,7 +236,14 @@ export default function App({ ctx }) {
   const counts = countByStatus(onFloor);
   const shownPins = (status === 'all' ? onFloor : onFloor.filter((r) => r.status.group === status)).map((r) => {
     const k = kindOf(r);
-    return { ...r, mark: { letter: KIND_LETTERS[k] || null, kindLabel: k ? KIND_LABELS[k] : null, ring: !!r.job, hl: selKeys.has(r.key), dim: !!selection && !selKeys.has(r.key) } };
+    const jobState = r.job ? r.job.state : null;
+    return {
+      ...r,
+      mark: {
+        letter: KIND_LETTERS[k] || null, kindLabel: k ? KIND_LABELS[k] : null, ring: !!r.job && jobState !== 'confirmed', jobState,
+        stateLabel: jobState ? `At a firm, ${JOB_STATE_TEXT[jobState]}` : null, hl: selKeys.has(r.key), dim: !!selection && !selKeys.has(r.key),
+      },
+    };
   });
   const ghosts = floor ? pinned.filter((r) => selKeys.has(r.key) && r.pin.floor !== floor.id)
     .map((r) => ({ key: r.key, x: r.pin.x, y: r.pin.y, letter: KIND_LETTERS[kindOf(r)] || null })) : [];
@@ -241,6 +259,54 @@ export default function App({ ctx }) {
     const mine = pinned.filter((r) => keys.includes(r.key));
     if (floor && mine.length && !mine.some((r) => r.pin.floor === floor.id)) chooseFloor(mine[0].pin.floor);
   }
+
+  // The firm's side on this page: Confirm / Return (a job or one request), the firm's returns, "View as".
+  async function stepJob({ action, keys, note, id, firm }) {
+    setStepping(id);
+    setFailures((f) => ({ ...f, [id]: [] }));
+    try {
+      const r = await call(action === 'confirm' ? 'confirmJob' : 'returnJob', { issueKeys: keys, ...(action === 'return' ? { note } : {}) });
+      const ok = r.results.filter((x) => x.ok && x.job);
+      const bad = r.results.filter((x) => !x.ok);
+      setRows((rs) => rs.map((row) => { const hit = ok.find((x) => x.key === row.key); return hit ? { ...row, job: hit.job } : row; }));
+      if (ok.length) flag('success', action === 'confirm' ? `Confirmed · ${plural(ok.length, 'request', 'requests')}` : `Returned to ${firm} · ${plural(ok.length, 'request', 'requests')}`);
+      if (bad.length) {
+        setFailures((f) => ({ ...f, [id]: bad }));
+        flag('error', `${plural(bad.length, 'request was', 'requests were')} not changed`, bad.map((x) => x.error).join(' '));
+      }
+    } catch (e) {
+      setFailures((f) => ({ ...f, [id]: [{ key: 'all', error: e.message }] }));
+      flag('error', action === 'confirm' ? 'Not confirmed' : 'Not returned', e.message);
+    } finally {
+      setStepping(null);
+    }
+  }
+
+  async function view(orgId, on) {
+    setViewBusy(orgId);
+    try {
+      const r = await call(on ? 'viewAs' : 'stopViewAs', { orgId });
+      setViewing((v) => ({ portalPath: r.portalPath || v.portalPath, firms: v.firms.map((f) => (f.orgId === orgId ? { ...f, viewing: r.viewing } : f)) }));
+      if (on && r.viewing && r.portalPath) openPage(r.portalPath).catch((e) => console.warn('[floorpin] portal', e));
+      flag('success', on ? `You see the portal as ${r.firm.name}` : `You are no longer in ${r.firm.name}`);
+    } catch (e) {
+      flag('error', on ? 'The portal could not be opened as the firm' : 'You were not taken out of the firm', e.message);
+    } finally {
+      setViewBusy(null);
+    }
+  }
+
+  const allRows = useMemo(() => [...rows, ...closed.rows], [rows, closed.rows]);
+  const firmSide = {
+    busy: stepping,
+    onStep: stepJob,
+    stateOf: (key) => ((rows.find((r) => r.key === key) || {}).job || {}).state,
+    returnsOf: (orgId) => returnsLine(firmReturns(allRows, orgId, Date.now())),
+    sample: (orgId) => viewing.firms.find((f) => f.orgId === orgId) || null,
+    viewBusy,
+    onView: view,
+    onOpenPortal: () => { if (viewing.portalPath) openPage(viewing.portalPath).catch((e) => console.warn('[floorpin] portal', e)); },
+  };
 
   function setKind(key, kind) {
     const before = rows.find((r) => r.key === key);
@@ -426,6 +492,8 @@ export default function App({ ctx }) {
             <span className="fp-legend-item"><PinGlyph tone="todo" />To do</span>
             <span className="fp-legend-item"><PinGlyph tone="progress" />In progress</span>
             <span className="fp-legend-item"><PinGlyph tone="sent" />At a firm</span>
+            {shownPins.some((r) => r.mark.jobState === 'returned') && <span className="fp-legend-item"><PinGlyph tone="returned" />Returned to the firm</span>}
+            {shownPins.some((r) => r.mark.jobState === 'confirmed') && <span className="fp-legend-item"><PinGlyph tone="confirmed" />Confirmed</span>}
             {ghosts.length > 0 && <span className="fp-legend-item"><PinGlyph tone="ghost" />Same spot on another floor</span>}
             <span className="fp-legend-note">{legendNote}</span>
             <KindLegend />
@@ -439,13 +507,13 @@ export default function App({ ctx }) {
                 key={cardRow.key} row={cardRow} floorName={(floors.find((f) => f.id === cardRow.pin.floor) || {}).name || ''}
                 building={building} orgs={orgs} repeat={repeats[cardRow.key] || null} today={today} canEdit={canEdit}
                 onKind={setKind} onSend={sendJob} onOpen={openIssue} onClose={() => setCardKey(null)}
-                sending={sending === `card:${cardRow.key}`} failures={failures[`card:${cardRow.key}`]}
+                sending={sending === `card:${cardRow.key}`} failures={failures[`card:${cardRow.key}`]} firmSide={firmSide}
               />
             </div>
           )}
           <HintsPanel
             hints={hints} jobs={jobs} selected={selected} firmsReady={orgs !== null} canEdit={canEdit} check={check}
-            onSelect={selectHint} onSend={sendJob} sending={sending} failures={failures}
+            onSelect={selectHint} onSend={sendJob} sending={sending} failures={failures} firmSide={firmSide}
           />
           <h2 id="fp-unpinned-title" className="fp-side-title">
             Without a pin

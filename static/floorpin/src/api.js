@@ -16,6 +16,10 @@ export function openIssue(issueKey) {
   router.open({ target: 'issue', issueKey }).catch(() => router.open(`/browse/${issueKey}`));
 }
 
+// A page of this site in a new tab (the portal for "View as"), or in the same tab (a request in the portal).
+export const openPage = (path) => router.open(path);
+export const goTo = (path) => router.navigate(path).catch(() => router.open(path));
+
 let flagId = 0;
 export function flag(type, title, description) {
   try {

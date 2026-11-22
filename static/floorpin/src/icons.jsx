@@ -14,12 +14,14 @@ export const ImageIcon = () => (
   </svg>
 );
 
-// tone: todo | progress | sent (a ring: at a firm) | ghost (hollow: the same spot on another floor)
+// tone: todo | progress | sent (a ring: at a firm) | returned (a red ring: back with the firm) | confirmed (green, a
+// tick) | ghost (hollow: the same spot on another floor)
+const GLYPH_CLASS = { sent: 'todo fp-pin--sent', returned: 'todo fp-pin--sent fp-pin--returned', confirmed: 'todo fp-pin--confirmed' };
 export const PinGlyph = ({ tone }) => (
-  <svg width="14" height="16" viewBox="-15 -34 30 35" aria-hidden="true" className={`fp-pin-glyph fp-pin--${tone === 'sent' ? 'todo fp-pin--sent' : tone}`}>
-    {tone === 'sent' && <circle className="fp-pin-ring" cx="0" cy="-19" r="13.5" />}
+  <svg width="14" height="16" viewBox="-15 -34 30 35" aria-hidden="true" className={`fp-pin-glyph fp-pin--${GLYPH_CLASS[tone] || tone}`}>
+    {(tone === 'sent' || tone === 'returned') && <circle className="fp-pin-ring" cx="0" cy="-19" r="13.5" />}
     <path className="fp-pin-body" d="M0 0C-1.6-5.5-10-11-10-19A10 10 0 1 1 10-19C10-11 1.6-5.5 0 0Z" />
-    <circle className="fp-pin-dot" cx="0" cy="-19" r="3.6" />
+    {tone === 'confirmed' ? <path className="fp-pin-check" d="M-4.6-19.2l3.1 3.2 6.2-6.6" /> : <circle className="fp-pin-dot" cx="0" cy="-19" r="3.6" />}
   </svg>
 );
 

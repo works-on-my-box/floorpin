@@ -1,10 +1,30 @@
 // Портал JSM: панель формы создания заявки (арендатор касается места на плане) и блок «Where on the floor»
 // в заявке (план с булавкой только этой заявки). Картинки плана приходят с сервера от имени приложения.
+// The firm in the portal: "Jobs for <firm>" on the portal page (its jobs, floors and the plan with its pins only;
+// nothing at all for anyone outside the firm) and "Mark done" in a request sent to the firm.
 import { useEffect, useRef, useState } from 'react';
 import { view } from '@forge/bridge';
-import { call, blobUrl } from './api.js';
-import { PIN_PATH } from './icons.jsx';
-import { toFraction, formSubmission } from '../../../src/logic.js';
+import { call, blobUrl, goTo } from './api.js';
+import { PIN_PATH, PinGlyph } from './icons.jsx';
+import PlanView from './PlanView.jsx';
+import { toFraction, formSubmission, STATUS_LABELS } from '../../../src/logic.js';
+import { firmJobs } from '../../../src/firm.js';
+
+// The day a job was sent, in the person's own time zone: "21 Nov".
+const localDay = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+const requestPath = (portalId, key) => `/servicedesk/customer/portal/${portalId}/${key}`;
+
+// "Mark done" / "Mark job done": the answer per request → one line for the person.
+async function markDoneCall(keys) {
+  const r = await call('markDone', { issueKeys: keys });
+  const bad = r.results.filter((x) => !x.ok);
+  if (bad.length) {
+    const e = new Error(bad.map((x) => x.error).join(' '));
+    e.results = r.results;
+    throw e;
+  }
+  return r.results;
+}
 
 const NO_PLAN = 'No floor plan for this portal yet';
 
@@ -169,8 +189,8 @@ export function PortalRequest() {
     setState({ phase: 'loading' });
     try {
       const r = await call('portalRequest');
-      if (!r.pin) { setState({ phase: 'empty', hasFloors: r.hasFloors }); return; }
-      setState({ phase: 'ready', pin: r.pin, near: r.near, floor: r.floor, src: blobUrl(r.plan.mime, r.plan.data), serverMs: r.ms });
+      if (!r.pin) { setState({ phase: 'empty', hasFloors: r.hasFloors, job: r.job || null }); return; }
+      setState({ phase: 'ready', pin: r.pin, near: r.near, floor: r.floor, src: blobUrl(r.plan.mime, r.plan.data), serverMs: r.ms, job: r.job || null });
     } catch (e) {
       setState({ phase: 'error', message: e.message });
     }
@@ -182,7 +202,12 @@ export function PortalRequest() {
     return <div className="fp-portal-line" role="status"><span className="fp-spinner" aria-hidden="true" />Loading floor plan…</div>;
   }
   if (state.phase === 'empty') {
-    return <p className="fp-portal-line fp-subtle">{state.hasFloors ? 'No spot on the floor plan was marked for this request.' : NO_PLAN}</p>;
+    return (
+      <>
+        <p className="fp-portal-line fp-subtle">{state.hasFloors ? 'No spot on the floor plan was marked for this request.' : NO_PLAN}</p>
+        {state.job && <FirmDone job={state.job} onDone={(job) => setState((st) => ({ ...st, job }))} />}
+      </>
+    );
   }
   if (state.phase === 'error') {
     return (
@@ -201,6 +226,164 @@ export function PortalRequest() {
       <div className="fp-portal-card">
         <PinPlan src={state.src} floorName={state.floor.name} pin={state.pin} onLoaded={planLoaded} />
       </div>
+      {state.job && <FirmDone job={state.job} onDone={(job) => setState((st) => ({ ...st, job }))} />}
+    </div>
+  );
+}
+
+// In a request sent to the firm, for a member of the firm only: its state, the reason of a return, "Mark done".
+function FirmDone({ job, onDone }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function mark() {
+    setBusy(true);
+    setError('');
+    try {
+      await markDoneCall([job.key]);
+      onDone({ ...job, state: 'done', returnNote: null });
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const text = { sent: `Sent to ${job.firm}`, returned: `Returned to ${job.firm}`, done: `${job.firm} marked this done. The building team will check it.`, confirmed: 'Confirmed by the building team' }[job.state];
+  return (
+    <div className="fp-firm-done" data-job-state={job.state}>
+      <p className="fp-firm-done-state">{text}</p>
+      {job.state === 'returned' && job.returnNote && <p className="fp-note fp-note--returned">{`Returned: ${job.returnNote}`}</p>}
+      {(job.state === 'sent' || job.state === 'returned') && (
+        <button type="button" className="fp-btn fp-btn--primary fp-btn--small" disabled={busy} onClick={mark}>
+          {busy ? <span className="fp-spinner fp-spinner--inverse" aria-hidden="true" /> : null}Mark done
+        </button>
+      )}
+      {error && <p className="fp-form-error" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+// "Jobs for <firm>" on the portal page. Nothing is drawn until the server says the person is in a firm with jobs, so
+// a tenant sees no block and no space.
+export function PortalJobs() {
+  const [state, setState] = useState({ phase: 'loading' });
+  const [floorId, setFloorId] = useState(null);
+  const [plans, setPlans] = useState({});
+  const [busy, setBusy] = useState(null);
+  const [errors, setErrors] = useState({});
+
+  async function load() {
+    try {
+      const r = await call('portalJobs');
+      if (!r.firms || !r.firms.length) { setState({ phase: 'none' }); return; }
+      setState({ phase: 'ready', firms: r.firms, rows: r.rows, floors: r.floors, portalId: r.portalId });
+    } catch (e) {
+      console.warn('[floorpin] jobs', e);
+      setState({ phase: 'none' }); // the block is extra: on a failure the portal page stays as it is
+    }
+  }
+  useEffect(() => { load(); }, []);
+
+  const ready = state.phase === 'ready';
+  const floorsWithPins = ready ? state.floors.filter((f) => state.rows.some((r) => r.pin && r.pin.floor === f.id)) : [];
+  const shownFloor = floorsWithPins.find((f) => f.id === floorId) || floorsWithPins[0] || null;
+
+  useEffect(() => {
+    if (!shownFloor || plans[shownFloor.id]) return;
+    setPlans((p) => ({ ...p, [shownFloor.id]: { loading: true } }));
+    call('portalPlan', { floorId: shownFloor.id })
+      .then((r) => setPlans((p) => ({ ...p, [shownFloor.id]: { src: blobUrl(r.plan.mime, r.plan.data) } })))
+      .catch((e) => setPlans((p) => ({ ...p, [shownFloor.id]: { error: e.message } })));
+  }, [shownFloor && shownFloor.id]);
+
+  if (!ready) return null;
+
+  async function markJob(job) {
+    setBusy(job.lead);
+    setErrors((x) => ({ ...x, [job.lead]: '' }));
+    try {
+      const results = await markDoneCall(job.markKeys);
+      apply(results);
+    } catch (e) {
+      if (e.results) apply(e.results);
+      setErrors((x) => ({ ...x, [job.lead]: e.message }));
+    } finally {
+      setBusy(null);
+    }
+  }
+  function apply(results) {
+    setState((st) => ({ ...st, rows: st.rows.map((r) => { const hit = results.find((x) => x.ok && x.job && x.key === r.key); return hit ? { ...r, job: { ...r.job, state: hit.job.state } } : r; }) }));
+  }
+  const open = (key) => goTo(requestPath(state.portalId, key));
+
+  return (
+    <div className="fp-firm" data-firms={state.firms.length}>
+      {state.firms.map((firm) => {
+        const rows = state.rows.filter((r) => r.job.orgId === firm.orgId);
+        const jobs = firmJobs(rows, firm.orgId, state.floors, localDay);
+        const pins = shownFloor ? rows.filter((r) => r.pin && r.pin.floor === shownFloor.id).map((r) => ({
+          key: r.key, summary: r.summary, status: { name: r.status.name || STATUS_LABELS[r.status.group], group: r.status.group === 'progress' ? 'progress' : 'todo' },
+          pin: r.pin,
+          mark: { ring: r.job.state !== 'confirmed', jobState: r.job.state, stateLabel: { sent: 'Sent to your firm', done: 'Marked done', confirmed: 'Confirmed', returned: 'Returned to your firm' }[r.job.state] },
+        })) : [];
+        const plan = shownFloor && plans[shownFloor.id];
+        return (
+          <section key={firm.orgId} className="fp-firm-section" aria-labelledby={`fp-firm-${firm.orgId}`}>
+            <h2 id={`fp-firm-${firm.orgId}`} className="fp-side-title">{`Jobs for ${firm.name}`}<span className="fp-badge">{jobs.length}</span></h2>
+            <div className="fp-firm-layout">
+              <ul className="fp-firm-jobs">
+                {jobs.map((j) => (
+                  <li key={j.lead} className="fp-firm-job" data-job-state={j.progress.state}>
+                    <p className="fp-firm-job-line"><span className={`fp-job-ring fp-job-ring--${j.progress.state}`} aria-hidden="true" />{j.line}</p>
+                    <p className="fp-firm-job-status">{j.status}</p>
+                    {j.progress.state === 'returned' && j.returnNote && <p className="fp-note fp-note--returned">{`Returned: ${j.returnNote}`}</p>}
+                    <ul className="fp-firm-keys" aria-label="Requests in this job">
+                      {j.keys.map((k) => {
+                        const r = rows.find((x) => x.key === k);
+                        return <li key={k}><button type="button" className="fp-key" onClick={() => open(k)}>{k}</button> <span className="fp-firm-summary">{r.summary}</span></li>;
+                      })}
+                    </ul>
+                    {j.markKeys.length > 0 && (
+                      <button type="button" className="fp-btn fp-btn--primary fp-btn--small" disabled={busy === j.lead} onClick={() => markJob(j)}>
+                        {busy === j.lead ? <span className="fp-spinner fp-spinner--inverse" aria-hidden="true" /> : null}Mark job done
+                      </button>
+                    )}
+                    {errors[j.lead] && <p className="fp-form-error" role="alert">{errors[j.lead]}</p>}
+                  </li>
+                ))}
+              </ul>
+              {shownFloor && (
+                <div className="fp-firm-plan">
+                  {floorsWithPins.length > 1 && (
+                    <div className="fp-segmented fp-firm-floors" role="group" aria-label="Floor">
+                      {floorsWithPins.map((f) => (
+                        <button key={f.id} type="button" className="fp-segment" aria-pressed={f.id === shownFloor.id} onClick={() => setFloorId(f.id)}>
+                          {f.name}<span className="fp-segment-count">{rows.filter((r) => r.pin && r.pin.floor === f.id).length}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {floorsWithPins.length === 1 && <p className="fp-firm-floor-name">{shownFloor.name}</p>}
+                  <div className="fp-portal-card">
+                    {plan && plan.src ? (
+                      <PlanView src={plan.src} floor={shownFloor} pins={pins} canEdit={false} placing={null} onSelect={open} onMove={() => {}} onPlace={() => {}} />
+                    ) : plan && plan.error ? (
+                      <div className="fp-plan-message fp-plan-message--portal" role="alert"><p>{`The plan of ${shownFloor.name} could not be loaded.`}</p></div>
+                    ) : (
+                      <div className="fp-plan-message fp-plan-message--portal" role="status"><span className="fp-spinner" aria-hidden="true" />Loading plan…</div>
+                    )}
+                    <div className="fp-legend">
+                      <span className="fp-legend-item"><PinGlyph tone="sent" />Sent to your firm</span>
+                      {rows.some((r) => r.job.state === 'returned') && <span className="fp-legend-item"><PinGlyph tone="returned" />Returned</span>}
+                      {rows.some((r) => r.job.state === 'confirmed') && <span className="fp-legend-item"><PinGlyph tone="confirmed" />Confirmed</span>}
+                      <span className="fp-legend-note">Open a request from the list or its pin</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }

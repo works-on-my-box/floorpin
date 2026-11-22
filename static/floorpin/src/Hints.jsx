@@ -1,14 +1,19 @@
 // Suggestions next to the plan: groups around one spot (by rules, with the model's suggestion when there is one),
-// places the model has not read yet, jobs already at a firm, the check button, the card of a selected pin (kind of
-// work, suggested firm, warranty, possible repeat) and the kind-of-work list.
-// Request texts and the model's words are data: they are rendered as text only.
+// places the model has not read yet, jobs already at a firm (how far the firm is, Confirm and Return, the firm's
+// returns, "View as <firm> in the portal" for a sample firm), the check button, the card of a selected pin (kind of
+// work, suggested firm, warranty, possible repeat, the firm's side) and the kind-of-work list.
+// Request texts, the model's words and the reasons of returns are data: they are rendered as text only.
 import { useState } from 'react';
 import {
   KINDS, KIND_LABELS, KIND_LETTERS, effectiveKind, firmFor, firmLine, warrantyNote, repeatText, repeatFirm, formatDate,
 } from '../../../src/hints.js';
 import { STATUS_LABELS } from '../../../src/logic.js';
+import { NOTE_MAX } from '../../../src/firm.js';
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// The state of a request at a firm, for the card of its pin.
+export const JOB_STATE_TEXT = { sent: 'sent', done: 'marked done', confirmed: 'confirmed', returned: 'returned' };
 
 // The kind of work of a request: a list of eight kinds; a kind guessed from keywords is marked "by keywords", a kind
 // the model gave "suggested"; a kind the model was not sure of shows its guess with "not sure" and counts as not set.
@@ -130,7 +135,67 @@ function CheckRow({ check }) {
   return null;
 }
 
-export function HintsPanel({ hints, jobs, selected, firmsReady, canEdit, check, onSelect, onSend, sending, failures }) {
+// Confirm or Return the firm's work (a job, or one request from its card). Return asks for a reason, which may stay
+// empty; the firm and the tenant see it in the request.
+function CheckWork({ id, firm, keys, busy, onStep, failures, single }) {
+  const [returning, setReturning] = useState(false);
+  const [note, setNote] = useState('');
+  if (!keys.length) return null;
+  if (returning) {
+    return (
+      <form className="fp-return" onSubmit={(e) => { e.preventDefault(); onStep({ action: 'return', keys, note, id, firm }); }}>
+        <label className="fp-label" htmlFor={`fp-return-${id}`}>What is still wrong? <span className="fp-optional">(optional)</span></label>
+        <textarea
+          id={`fp-return-${id}`} className="fp-input fp-return-note" rows={2} maxLength={NOTE_MAX} value={note}
+          onChange={(e) => setNote(e.target.value)} disabled={busy}
+        />
+        <p className="fp-help">{`${firm} and the tenant see this in the request.`}</p>
+        <div className="fp-confirm-actions">
+          <button type="submit" className="fp-btn fp-btn--primary fp-btn--small" disabled={busy}>
+            {busy ? <span className="fp-spinner fp-spinner--inverse" aria-hidden="true" /> : null}{`Return to ${firm}`}
+          </button>
+          <button type="button" className="fp-btn fp-btn--subtle fp-btn--small" disabled={busy} onClick={() => setReturning(false)}>Cancel</button>
+        </div>
+        <Failures list={failures} />
+      </form>
+    );
+  }
+  return (
+    <div className="fp-check-work" role="group" aria-label={single ? 'Check this request' : 'Check this job'}>
+      <button type="button" className="fp-btn fp-btn--primary fp-btn--small" disabled={busy} onClick={() => onStep({ action: 'confirm', keys, id, firm })}>
+        {busy ? <span className="fp-spinner fp-spinner--inverse" aria-hidden="true" /> : null}Confirm
+      </button>
+      <button type="button" className="fp-btn fp-btn--small" disabled={busy} onClick={() => setReturning(true)}>Return</button>
+      <Failures list={failures} />
+    </div>
+  );
+}
+
+// "View as <firm> in the portal" for a firm of the sample building; while viewing — open the portal or stop.
+function ViewAs({ firm, busy, onView, onOpen }) {
+  if (firm.viewing) {
+    return (
+      <div className="fp-view-as">
+        <div className="fp-confirm-actions">
+          <button type="button" className="fp-btn fp-btn--small" onClick={onOpen}>Open the portal</button>
+          <button type="button" className="fp-btn fp-btn--subtle fp-btn--small" disabled={busy} onClick={() => onView(firm.orgId, false)}>
+            {busy ? <span className="fp-spinner" aria-hidden="true" /> : null}{`Stop viewing as ${firm.name}`}
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="fp-view-as">
+      <button type="button" className="fp-btn fp-btn--small fp-view-as-btn" disabled={busy} onClick={() => onView(firm.orgId, true)}>
+        {busy ? <span className="fp-spinner" aria-hidden="true" /> : null}{`View as ${firm.name} in the portal`}
+      </button>
+      <p className="fp-help">Adds you to this sample organization so the portal shows what the firm sees.</p>
+    </div>
+  );
+}
+
+export function HintsPanel({ hints, jobs, selected, firmsReady, canEdit, check, onSelect, onSend, sending, failures, firmSide }) {
   const checkShown = !!(check.paused || (check.needed && check.canEdit) || (!check.needed && check.at));
   if (!hints.length && !jobs.length && !checkShown) return null;
   return (
@@ -158,11 +223,22 @@ export function HintsPanel({ hints, jobs, selected, firmsReady, canEdit, check, 
         <>
           <h2 id={hints.length || checkShown ? undefined : 'fp-hints-title'} className="fp-side-title fp-jobs-title">Jobs<span className="fp-badge">{jobs.length}</span></h2>
           <ul className="fp-job-list">
-            {jobs.map((j) => (
-              <li key={j.id}>
+            {jobs.map((j, i) => (
+              <li key={j.id} className="fp-job-item" data-job-state={j.progress.state}>
                 <button type="button" className="fp-job" aria-pressed={selected === `job:${j.id}`} onClick={() => onSelect(`job:${j.id}`)} data-job={j.id}>
-                  <span className="fp-job-ring" aria-hidden="true" />{j.text}
+                  <span className={`fp-job-ring fp-job-ring--${j.progress.state}`} aria-hidden="true" />{j.text}
                 </button>
+                <p className="fp-job-status">{j.status}</p>
+                {firmSide.returnsOf(j.orgId) && <p className="fp-job-returns">{firmSide.returnsOf(j.orgId)}</p>}
+                {canEdit && j.progress.canCheck && (
+                  <CheckWork
+                    id={`job:${j.id}`} firm={j.firm} keys={j.keys.filter((k) => firmSide.stateOf(k) === 'done')}
+                    busy={firmSide.busy === `job:${j.id}`} onStep={firmSide.onStep} failures={failures[`job:${j.id}`]}
+                  />
+                )}
+                {canEdit && firmSide.sample(j.orgId) && jobs.findIndex((x) => x.orgId === j.orgId) === i && (
+                  <ViewAs firm={firmSide.sample(j.orgId)} busy={firmSide.viewBusy === j.orgId} onView={firmSide.onView} onOpen={firmSide.onOpenPortal} />
+                )}
               </li>
             ))}
           </ul>
@@ -173,7 +249,7 @@ export function HintsPanel({ hints, jobs, selected, firmsReady, canEdit, check, 
 }
 
 // The card of the selected pin.
-export function PinCard({ row, floorName, building, orgs, repeat, today, canEdit, onKind, onSend, onOpen, onClose, sending, failures }) {
+export function PinCard({ row, floorName, building, orgs, repeat, today, canEdit, onKind, onSend, onOpen, onClose, sending, failures, firmSide }) {
   const [asking, setAsking] = useState(false);
   const eff = effectiveKind(row);
   const firmsReady = orgs !== null;
@@ -194,7 +270,22 @@ export function PinCard({ row, floorName, building, orgs, repeat, today, canEdit
       {warranty && <p className="fp-note fp-note--warranty">{warranty}</p>}
       {repeat && !job && <p className="fp-note fp-note--repeat">{repeatText(repeat.of, firm)}</p>}
       {job ? (
-        <p className="fp-card-job"><span className="fp-job-ring" aria-hidden="true" />{jobFirm ? `At ${jobFirm} · ${job.state}` : 'At a firm'}</p>
+        <>
+          <p className="fp-card-job">
+            <span className={`fp-job-ring fp-job-ring--${job.state}`} aria-hidden="true" />{jobFirm ? `At ${jobFirm} · ${JOB_STATE_TEXT[job.state]}` : 'At a firm'}
+          </p>
+          {firmSide.returnsOf(job.orgId) && <p className="fp-job-returns">{firmSide.returnsOf(job.orgId)}</p>}
+          {job.state === 'returned' && job.returnNote && <p className="fp-note fp-note--returned">{`Returned: ${job.returnNote}`}</p>}
+          {canEdit && job.state === 'done' && jobFirm && (
+            <CheckWork
+              id={`card:${row.key}`} firm={jobFirm} keys={[row.key]} single busy={firmSide.busy === `card:${row.key}`}
+              onStep={firmSide.onStep} failures={null}
+            />
+          )}
+          {job.state === 'confirmed' && (
+            <button type="button" className="fp-btn fp-btn--link fp-card-resolve" onClick={() => onOpen(row.key)}>Resolve in Jira</button>
+          )}
+        </>
       ) : eff.kind && firmsReady ? (
         <>
           <p className="fp-card-firm">{firmLine(eff.kind, firm)}</p>

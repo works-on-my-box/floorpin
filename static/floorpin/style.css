@@ -448,3 +448,57 @@ body.fp-portal { padding: 2px 2px 6px; }
 @media (max-width: 480px) {
   .fp-select--portal { max-width: none; }
 }
+
+/* The firm's side: a request back with the firm (red ring), a confirmed one (green pin with a tick); on the plan page —
+   how far the job is, Confirm / Return, the firm's returns, "View as <firm>"; in the portal — "Jobs for <firm>" and
+   "Mark done" in a request. Pin colours are fixed (plans are light in both themes). */
+:root {
+  --fp-pin-returned: #C9372C;
+}
+.fp-pin--returned .fp-pin-ring { stroke: var(--fp-pin-returned); }
+.fp-pin--confirmed .fp-pin-body { fill: var(--fp-pin-sent); }
+.fp-pin-check { fill: none; stroke: var(--fp-pin-ring); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.fp-job-ring--returned { border-color: var(--fp-pin-returned); }
+.fp-job-ring--confirmed { border-color: var(--fp-pin-sent); background: var(--fp-pin-sent); }
+.fp-job-item { display: flex; flex-direction: column; gap: 4px; }
+.fp-job-status { padding-left: 2px; font-size: 12px; line-height: 16px; color: var(--ds-text-subtle, #44546F); }
+.fp-job-item[data-job-state="returned"] .fp-job-status { color: var(--ds-text-danger, #AE2E24); }
+.fp-job-item[data-job-state="confirmed"] .fp-job-status { color: var(--ds-text-success, #216E4E); }
+.fp-job-returns { padding-left: 2px; font-size: 12px; line-height: 16px; color: var(--ds-text-warning, #A54800); }
+.fp-check-work { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.fp-check-work .fp-hint-errors { width: 100%; margin-top: 0; }
+.fp-return { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; padding: 8px; border-radius: var(--fp-radius); background: var(--ds-background-neutral, #091E420F); }
+.fp-return-note { height: auto; min-height: 52px; padding: 6px 8px; resize: vertical; font-size: 14px; line-height: 20px; }
+.fp-view-as { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.fp-view-as .fp-confirm-actions { margin-top: 0; flex-wrap: wrap; }
+.fp-view-as-btn { max-width: 100%; height: auto; min-height: 24px; padding: 2px 8px; white-space: normal; text-align: left; justify-content: flex-start; }
+.fp-note--returned { background: var(--ds-background-danger, #FFECEB); overflow-wrap: anywhere; }
+.fp-card-resolve { margin-top: 6px; }
+.fp-pin-card .fp-check-work, .fp-pin-card .fp-return { margin-top: 8px; }
+
+/* Portal: "Jobs for <firm>" under the portal header (1004 px; about 360 px on a phone) */
+body.fp-portal-jobs { padding: 0; }
+.fp-firm { padding: 8px 2px 16px; }
+.fp-firm-section + .fp-firm-section { margin-top: 24px; }
+.fp-firm-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 8px; }
+@media (min-width: 720px) { .fp-firm-layout { grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 16px; align-items: start; } }
+.fp-firm-jobs { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.fp-firm-job {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px;
+  border: 1px solid var(--ds-border, #091E4224); border-radius: var(--fp-radius-card); background: var(--ds-surface-raised, #FFFFFF);
+}
+.fp-firm-job-line { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--ds-text, #172B4D); }
+.fp-firm-job-status { font-size: 12px; line-height: 16px; color: var(--ds-text-subtle, #44546F); }
+.fp-firm-job[data-job-state="returned"] .fp-firm-job-status { color: var(--ds-text-danger, #AE2E24); }
+.fp-firm-job[data-job-state="confirmed"] .fp-firm-job-status { color: var(--ds-text-success, #216E4E); }
+.fp-firm-job .fp-note { align-self: stretch; margin: 2px 0; }
+.fp-firm-keys { align-self: stretch; margin: 2px 0 4px; padding: 0; list-style: none; font-size: 12px; line-height: 16px; }
+.fp-firm-keys li { padding: 2px 0; overflow-wrap: anywhere; }
+.fp-firm-summary { color: var(--ds-text-subtle, #44546F); }
+.fp-firm-plan { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fp-firm-floors { align-self: flex-start; max-width: 100%; flex-wrap: wrap; }
+.fp-firm-floor-name { font-weight: 600; }
+.fp-firm-plan .fp-plan img { border-radius: 0; }
+.fp-firm-done { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; }
+.fp-firm-done-state { font-weight: 600; }
+.fp-firm-done .fp-note { align-self: stretch; margin: 0; }
