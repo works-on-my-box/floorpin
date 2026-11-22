@@ -6,7 +6,7 @@ import {
   clusterInput, clusterPrompt, checkClusterReply, quoteHolds, labelsNear, requestText, kindBatches, kindBatchPrompt,
   readKindReply, chatRequest, chooseModel, readReply, extractJson, unwrapArgs, clipQuote, modelKind, CLUSTER_TOOL, KINDS_TOOL, CLUSTER_SYSTEM,
   KINDS_SYSTEM, MODEL_PREFERENCE, NO_SUPPORT, IN_TWO_GROUPS, TOO_FEW, NO_KIND, NO_CAUSE, NOT_JUDGED, OVER_GROUPS, personKind,
-  CAUSE_MAX, QUOTE_MAX, REASON_MAX, CLUSTER_OUTPUT_TOKENS, KIND_BATCH_MAX, clipCause,
+  CAUSE_MAX, QUOTE_MAX, REASON_MAX, CLUSTER_OUTPUT_TOKENS, KIND_BATCH_MAX, clipCause, clipAtWord,
 } from '../src/model.js';
 
 const data = JSON.parse(readFileSync(new URL('../sample/marrowby-house.json', import.meta.url), 'utf8'));
@@ -451,4 +451,18 @@ test('a cause longer than 160 characters is cut after the last word that fits, w
   const reply = honestG1();
   reply.groups[0].cause = long;
   assert.equal(checkClusterReply(reply, clusterOf('MH-01'), { at: AT, model: MODEL }).hints[0].value.cause, clipCause(long));
+});
+
+test('a reason of a request left out longer than 100 characters is cut after the last word that fits, with "…"', () => {
+  // the reason of the lamp MH-13 given by claude-sonnet-4-6 on FPLAB on 21.11.2026 was shown cut inside a word: "…with the gr"
+  const long = 'Failed light fitting is an electrical issue with no sign of water damage or shared cause with the group.';
+  const cut = 'Failed light fitting is an electrical issue with no sign of water damage or shared cause with the…';
+  assert.equal(clipAtWord(long, REASON_MAX), cut);
+  assert.ok(cut.length <= REASON_MAX);
+  assert.equal(clipAtWord('Isolated spillage under the counter.', REASON_MAX), 'Isolated spillage under the counter.');
+  const reply = honestG1();
+  reply.notIncluded = [{ key: 'MH-13', reason: long }];
+  const out = checkClusterReply(reply, clusterOf('MH-01'), { at: AT, model: MODEL });
+  assert.deepEqual(out.notIncluded, [{ key: 'MH-13', reason: cut }]);
+  assert.deepEqual(out.hints[0].value.notIncluded, [{ key: 'MH-13', reason: cut }]);
 });

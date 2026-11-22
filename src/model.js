@@ -37,15 +37,15 @@ export const personKind = (kind) => `kind of work set by a person: ${kind}`;
 const isObj = (o) => o !== null && typeof o === 'object' && !Array.isArray(o);
 const finite = (n) => typeof n === 'number' && Number.isFinite(n);
 const clean = (s) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : '');
-const clip = (s, max) => clean(s).slice(0, max).trim();
-// A cause longer than CAUSE_MAX is cut at the last word that fits with "…" after it.
-export function clipCause(s) {
+// A text longer than max is cut at the last word that fits with "…" after it.
+export function clipAtWord(s, max) {
   const t = clean(s);
-  if (t.length <= CAUSE_MAX) return t;
-  const head = t.slice(0, CAUSE_MAX);
+  if (t.length <= max) return t;
+  const head = t.slice(0, max);
   const space = head.lastIndexOf(' ');
-  return `${(space > 0 ? head.slice(0, space) : head.slice(0, CAUSE_MAX - 1)).replace(/[\s,;:.\u2013\u2014-]+$/, '')}…`;
+  return `${(space > 0 ? head.slice(0, space) : head.slice(0, max - 1)).replace(/[\s,;:.\u2013\u2014-]+$/, '')}…`;
 }
+export const clipCause = (s) => clipAtWord(s, CAUSE_MAX);
 const json = (v) => JSON.stringify(v);
 const lines = (list) => `[\n${list.map(json).join(',\n')}\n]`;
 
@@ -286,7 +286,7 @@ export function checkClusterReply(data, cluster, { at = null, model = null } = {
   const inGroup = new Set(kept.flatMap((g) => g.basis.map((b) => b.key)));
   const said = new Map();
   for (const n of isObj(data) && Array.isArray(data.notIncluded) ? data.notIncluded : []) {
-    const reason = isObj(n) && rows.has(n.key) ? clip(n.reason, REASON_MAX) : '';
+    const reason = isObj(n) && rows.has(n.key) ? clipAtWord(n.reason, REASON_MAX) : '';
     if (reason && !said.has(n.key)) said.set(n.key, reason);
   }
   const notIncluded = sortKeys([...rows.keys()].filter((k) => !inGroup.has(k)))
