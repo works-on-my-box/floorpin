@@ -54,7 +54,13 @@ function fakeKvs() {
       m.set(k, copy(v));
     },
     async delete(k) { m.delete(k); },
-    async batchGet(items) { return { successfulKeys: items.filter((i) => m.has(i.key)).map((i) => ({ key: i.key, value: copy(m.get(i.key)) })) }; },
+    // a key that is not there comes in failedKeys as KEY_NOT_FOUND, as on the platform
+    async batchGet(items) {
+      return {
+        successfulKeys: items.filter((i) => m.has(i.key)).map((i) => ({ key: i.key, value: copy(m.get(i.key)) })),
+        failedKeys: items.filter((i) => !m.has(i.key)).map((i) => ({ key: i.key, error: { code: 'KEY_NOT_FOUND', message: 'Provided key does not exist' } })),
+      };
+    },
   };
 }
 
@@ -343,4 +349,134 @@ test('groups by rules stay as they were without a model (groupHints)', () => {
   const plain = groupHints(rows(), building, orgNames);
   assert.deepEqual(plain.map((g) => g.id), ['group:MH-22']);
   assert.equal(plain[0].source, 'Suggested by rules: place and kind of work');
+});
+
+// ——— The money of a check (B8n) ———
+const reservedOf = (line) => Math.round(Number(/reserved_usd=([\d.]+)/.exec(line)[1]) * 1e6);
+const lastCheckLine = () => logs.filter((l) => l.startsWith('suggest check')).pop();
+
+test('a paid reply that cannot be used (cut off at the output limit) is not asked again: the check costs no more than its reserve', async () => {
+  const plain = env.callModel;
+  const cut = { input_tokens: 2400, output_tokens: 900 };
+  env.callModel = async (prompt, model, opts) => {
+    if (prompt.step === 'cluster' && prompt.keys.includes('MH-22')) {
+      calls.push({ step: 'cluster', keys: prompt.keys, model, cut: true });
+      return { error: 'The model reply was cut off.', usage: cut, cost: callCost(cut, opts.price) };
+    }
+    return plain(prompt, model, opts);
+  };
+  const r = await runCheck(P, { site: SITE });
+  assert.equal(calls.filter((c) => c.cut).length, 1, 'one paid call, no second');
+  assert.equal(r.errors, 1);
+  assert.equal(env.kvs.m.get(dayKey).spent, r.cost, 'the day total is what the calls cost');
+  assert.ok(r.cost <= reservedOf(lastCheckLine()), `cost ${r.cost} within the reserve ${lastCheckLine()}`);
+  // a call that failed without a cost is still made once more
+  env.callModel = async (prompt, model, opts) => {
+    if (prompt.step === 'cluster') { calls.push({ step: 'cluster', failed: true }); return { error: 'The model call failed.', usage: {}, cost: 0 }; }
+    return plain(prompt, model, opts);
+  };
+  calls = [];
+  env.kvs.m.delete(suggestKey(P));
+  await runCheck(P, { site: SITE, again: 'MH-01' });
+  assert.equal(calls.filter((c) => c.failed).length, 4, 'two places, two calls each');
+});
+
+test('a record of the progress that the store refuses while calls are under way: the check goes on, every call is counted', async () => {
+  const plain = env.callModel;
+  const costs = [];
+  env.callModel = async (prompt, model, opts) => {
+    if (prompt.step === 'cluster' && prompt.keys.includes('MH-22')) await new Promise((r) => setTimeout(r, 20));
+    const reply = await plain(prompt, model, opts);
+    costs.push(reply.cost);
+    return reply;
+  };
+  let writes = 0;
+  const progress = async () => {
+    writes += 1;
+    if (writes === 2) throw Object.assign(new Error('Too many requests'), { code: 'RATE_LIMIT_EXCEEDED' });
+  };
+  const r = await runCheck(P, { site: SITE, progress });
+  assert.equal(r.calls, 3);
+  assert.equal(costs.length, 3);
+  assert.equal(env.kvs.m.get(dayKey).spent, costs.reduce((a, b) => a + b, 0), 'all three calls in the day total');
+  assert.ok(logs.includes('suggest progress not saved: RATE_LIMIT_EXCEEDED'));
+  assert.deepEqual(hintOf('MH-22').group, G2, 'the replies are written');
+});
+
+test('a call that throws while another is under way: the spend is settled after the last call', async () => {
+  const plain = env.callModel;
+  let late = 0;
+  env.callModel = async (prompt, model, opts) => {
+    if (prompt.step === 'cluster' && prompt.keys.includes('MH-01')) throw new Error('broken');
+    await new Promise((r) => setTimeout(r, 20));
+    const reply = await plain(prompt, model, opts);
+    late += reply.cost;
+    return reply;
+  };
+  await assert.rejects(runCheck(P, { site: SITE }), /broken/);
+  assert.ok(late > 0);
+  assert.equal(env.kvs.m.get(dayKey).spent, late, 'the call that ended after the failure is counted');
+});
+
+test('a check that needs more than any day of the limit gives: paused with no end, the page says "for now"', async () => {
+  env.kvs.m.set('budget:install', { at: '2026-10-01T00:00:00.000Z', from: 'install event' });
+  env.pickModel = async () => ({ model: 'claude-sonnet-4-6', price: { in: 300, out: 1500 } }); // each reserve above $1.00
+  const r = await runCheck(P, { site: SITE });
+  assert.deepEqual(r.refused, { reason: 'budget' });
+  assert.equal(calls.length, 0);
+  const record = env.kvs.m.get(suggestKey(P));
+  assert.deepEqual(record.paused, { reason: 'budget' });
+  const state = modelState({ off: null, model: { model: 'm' }, record, now: T0 + 3 * 24 * 60 * 60 * 1000 });
+  assert.deepEqual(state, { reason: 'budget', until: null });
+  assert.equal(pausedLine(state), 'Suggestions from the model are paused for this site for now. Rules still work.');
+});
+
+test('new installations paused: one installed at the moment or later is refused as a blocked site, before any reserve or call; one installed before works', async () => {
+  env.guardConfig = { ...env.guardConfig, NEW_INSTALLS_PAUSED_FROM: new Date(T0 - 60 * 60 * 1000).toISOString() };
+  env.kvs.m.set('budget:install', { at: new Date(T0 - 30 * 60 * 1000).toISOString(), from: 'install event' });
+  const r = await runCheck(P, { site: SITE });
+  assert.deepEqual(r.refused, { reason: 'off' });
+  assert.equal(calls.length, 0);
+  assert.equal(env.kvs.m.has(dayKey), false, 'nothing reserved');
+  assert.ok(logs.includes('guard deny reason=new_install site=site-1'));
+  // no install event yet: the first call is the moment of the installation — paused too
+  env.kvs.m.delete('budget:install');
+  assert.deepEqual((await runCheck(P, { site: SITE })).refused, { reason: 'off' });
+  assert.equal(calls.length, 0);
+  // installed before the moment
+  env.kvs.m.set('budget:install', { at: new Date(T0 - 2 * 60 * 60 * 1000).toISOString(), from: 'install event' });
+  const before = await runCheck(P, { site: SITE });
+  assert.equal(before.refused, undefined);
+  assert.equal(before.calls, 3);
+});
+
+test('the judge on a fresh installation: three loads of the sample and ten checks in a row, none refused', async (t) => {
+  env.kvs.m.set('budget:install', { at: new Date(T0).toISOString(), from: 'install event' });
+  const needs = [];
+  const check = async (label, opts) => {
+    const r = await runCheck(P, { site: SITE, ...opts });
+    const line = lastCheckLine();
+    needs.push(`${label}: reserve ${line ? reservedOf(line) / 1e6 : '-'} cost ${r.cost / 1e6} refused ${r.refused ? r.refused.reason : '-'}`);
+    return r;
+  };
+  for (let load = 1; load <= 3; load += 1) {
+    issues = new Map(data.issues.map((i) => [i.id, sampleRequest(i)])); // the requests of a fresh load
+    env.kvs.m.delete(suggestKey(P));
+    const r = await check(`load ${load}`, {});
+    assert.equal(r.refused, undefined, needs.join('\n'));
+    assert.equal(r.calls, 3);
+  }
+  // a check: a new request near a group (the words of a request of the sample), then "Check again" on its place
+  for (let i = 1; i <= 10; i += 1) {
+    const like = sampleRequest(data.issues.find((x) => x.id === (i % 2 ? 'MH-11' : 'MH-23')));
+    const key = `MH-${40 + i}`;
+    issues.set(key, { ...like, key, pin: { ...like.pin, x: like.pin.x + 0.002 * i } });
+    const r = await check(`check ${i}`, { again: i % 2 ? 'MH-01' : 'MH-22' });
+    assert.equal(r.refused, undefined, needs.join('\n'));
+    assert.equal(r.calls, 2, 'the place and the kind of the new request');
+  }
+  const spent = env.kvs.m.get(dayKey).spent;
+  t.diagnostic(needs.join(' | '));
+  t.diagnostic(`spent ${spent / 1e6} of 0.6`);
+  assert.ok(spent < 600000);
 });

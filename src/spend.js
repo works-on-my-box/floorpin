@@ -16,6 +16,9 @@ const LOCK_TRIES = 40;
 const BATCH_KEYS = 25; // the most keys of one KVS batch
 const dayKey = (day) => `budget:${day}`;
 export const BUSY = { busy: true };
+// The code a batch read gives for a key that is not there (development, 26.11.2026): a day with no spend. Any other
+// code is a day the store could not give.
+const ABSENT = 'KEY_NOT_FOUND';
 
 export function makeSpend(kvs, { now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), log = console.log } = {}) {
   // The install event: the first moment wins (the first check may have come before it).
@@ -28,7 +31,8 @@ export function makeSpend(kvs, { now = Date.now, sleep = (ms) => new Promise((r)
   }
 
   // {day, installedAt, past}: one read; the first call of an installation without the event records the moment,
-  // and once a UTC day the 29 days before are read again (two batches).
+  // and once a UTC day the 29 days before are read again (two batches). BUSY if the store failed to give a day: the
+  // days are not kept, and are read again by the next call.
   async function base() {
     const t = now();
     const day = spendDay(t);
@@ -46,8 +50,13 @@ export function makeSpend(kvs, { now = Date.now, sleep = (ms) => new Promise((r)
       const keys = pastDays(t).map(dayKey);
       const values = new Map();
       for (let i = 0; i < keys.length; i += BATCH_KEYS) {
-        const { successfulKeys = [] } = await kvs.batchGet(keys.slice(i, i + BATCH_KEYS).map((key) => ({ key })));
+        const { successfulKeys = [], failedKeys = [] } = await kvs.batchGet(keys.slice(i, i + BATCH_KEYS).map((key) => ({ key })));
         successfulKeys.forEach(({ key, value }) => values.set(key, value));
+        const failed = failedKeys.filter((f) => !(f && f.error && f.error.code === ABSENT));
+        if (failed.length) {
+          log(`spend past days not read: ${failed.length} ${String(failed[0] && failed[0].error && failed[0].error.code)}`);
+          return BUSY;
+        }
       }
       install = { ...install, past: { day, days: keys.map((k) => Number((values.get(k) || {}).spent) || 0) } };
       await kvs.set(INSTALL_KEY, install);
@@ -97,6 +106,7 @@ export function makeSpend(kvs, { now = Date.now, sleep = (ms) => new Promise((r)
   // src/limits.js) or BUSY.
   async function reserve(need) {
     const b = await base();
+    if (b === BUSY) return BUSY;
     return held(async () => {
       const today = await readDay(b.day);
       const refusal = spendRefusal({ ...b, today: today.spent }, need, now());

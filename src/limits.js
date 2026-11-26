@@ -43,23 +43,20 @@ export function callCost(usage, price) {
 }
 export const usd = (micros) => (micros / MICROS).toFixed(6);
 
-// An upper estimate of the tokens of a text: two characters a token (English text takes about four), and one and a
-// half tokens for each Chinese, Japanese or Korean character (ideographs, kana, hangul and full-width forms).
-const CHARS_PER_TOKEN = 2;
-const DENSE_TOKENS_PER_CHAR = 1.5;
-const DENSE_CHARS = /[　-鿿가-힯豈-﫿＀-￯]/g;
+// An upper estimate of the tokens of a text: two ASCII characters a token (English text takes about four), and each
+// other character at the bytes of its UTF-8 form (a token holds at least one byte, whatever the script).
 export function textTokens(text) {
   const s = String(text ?? '');
-  const dense = (s.match(DENSE_CHARS) || []).length;
-  return Math.ceil((s.length - dense) / CHARS_PER_TOKEN + dense * DENSE_TOKENS_PER_CHAR);
+  const ascii = s.replace(/[^\x00-\x7f]/g, '').length;
+  return Math.ceil(ascii / 2) + Buffer.byteLength(s, 'utf8') - ascii;
 }
 
 // The reserve of one model call of a prompt ({messages, tool, maxOutputTokens} of src/model.js): its text and the
 // tool-use instructions the model service adds, and the output at its limit.
 const TOOL_TOKENS = 500;
+export const callInput = (prompt) => TOOL_TOKENS + textTokens(JSON.stringify(prompt.messages) + JSON.stringify(prompt.tool));
 export function callReserve(prompt, price) {
-  const input = TOOL_TOKENS + textTokens(JSON.stringify(prompt.messages) + JSON.stringify(prompt.tool));
-  return callCost({ input_tokens: input, output_tokens: prompt.maxOutputTokens }, price);
+  return callCost({ input_tokens: callInput(prompt), output_tokens: prompt.maxOutputTokens }, price);
 }
 
 // The UTC day of a moment, and the 29 days before it, yesterday first: the days of the 30-day limit.
@@ -101,13 +98,23 @@ export function spendRefusal(spend, need, now) {
 // The ID of the site from the installContext ARI the platform gives ("ari:cloud:jira::site/<id>").
 export const siteOf = (installContext) => (String(installContext ?? '').match(/:site\/([^/]+)$/) || [])[1] || 'unknown';
 
-// From src/guard-config.js (changed by a deploy): the end date, the switch and the blocked sites. Returns
-// 'expired' | 'disabled' | 'blocked' or null.
+// From src/guard-config.js (changed by a deploy): the end date, the switch and the blocked sites (in any case).
+// Returns 'expired' | 'disabled' | 'blocked' or null.
 export function configRefusal(config, cloudId, now) {
   if (!(now < Date.parse(config.BUTTON_EXPIRES))) return 'expired';
   if (config.BUTTON_ENABLED !== true) return 'disabled';
-  if (config.BLOCKED_CLOUD_IDS.includes(cloudId)) return 'blocked';
+  const site = String(cloudId).toLowerCase();
+  if (config.BLOCKED_CLOUD_IDS.some((id) => String(id).toLowerCase() === site)) return 'blocked';
   return null;
+}
+
+// From NEW_INSTALLS_PAUSED_FROM in src/guard-config.js: an installation made at that moment or later is refused as a
+// blocked site ('new_install'); null in the config pauses nothing. A date that cannot be read, or an installation
+// whose moment is not known, is refused too.
+export function newInstallRefusal(config, installedAt) {
+  const from = config.NEW_INSTALLS_PAUSED_FROM;
+  if (from === null || from === undefined) return null;
+  return installedAt < Date.parse(from) ? null : 'new_install';
 }
 
 // From the feature flag model_suggestions (the developer console, no deploy): flag is {on, reason} of the evaluation.

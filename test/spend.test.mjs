@@ -7,6 +7,7 @@ import {
   PRICES, priceOf, callCost, usd, textTokens, callReserve, spendAvailable, refillAfter, spendRefusal, spendDay, pastDays,
   configRefusal, flagRefusal, siteOf, FRESH_LIMIT, FRESH_PER_HOUR, DAY_LIMIT, MONTH_LIMIT,
 } from '../src/limits.js';
+import * as limits from '../src/limits.js';
 import { MODEL_PREFERENCE, clusterPrompt, kindBatchPrompt } from '../src/model.js';
 import { placeClusters, GROUP_MIN } from '../src/hints.js';
 import { readFileSync } from 'node:fs';
@@ -17,7 +18,7 @@ const longAgo = T0 - 40 * 24 * HOUR;
 
 // An in-memory Key-Value Store that counts its calls: get, set (keyPolicy FAIL_IF_EXISTS), delete, batchGet (at most
 // 25 keys, as KVS). Each call waits a tick, so calls going at the same time interleave.
-function fakeKvs() {
+function fakeKvs({ failBatch = () => null } = {}) {
   const data = new Map();
   const ops = { get: 0, set: 0, delete: 0, batchGet: 0, keysRead: [] };
   const copy = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
@@ -50,7 +51,12 @@ function fakeKvs() {
       assert.ok(items.length <= 25, 'a KVS batch holds at most 25 keys');
       ops.keysRead.push(...items.map((i) => i.key));
       await tick();
-      return { successfulKeys: items.filter(({ key }) => data.has(key)).map(({ key }) => ({ key, value: copy(data.get(key)) })), failedKeys: [] };
+      // a key that is not there comes in failedKeys as KEY_NOT_FOUND (seen on development, 26.11.2026); failBatch(key):
+      // the code of a key the store fails to give, or null
+      const code = (key) => failBatch(key) || (data.has(key) ? null : 'KEY_NOT_FOUND');
+      const failedKeys = items.filter(({ key }) => code(key)).map(({ key }) => ({ key, error: { code: code(key), message: 'test' } }));
+      const given = items.filter(({ key }) => !code(key));
+      return { successfulKeys: given.map(({ key }) => ({ key, value: copy(data.get(key)) })), failedKeys };
     },
   };
 }
@@ -208,6 +214,34 @@ test('a store that refuses every write of the lock: the reserve gives BUSY and t
   assert.equal(logs.filter((l) => l.startsWith('spend lock not taken')).length, 2, 'once per call');
 });
 
+test('a day the store fails to give in the batch read: BUSY, nothing reserved, the days not kept; read again by the next call', async () => {
+  const failing = new Set(['budget:2026-11-17', 'budget:2026-11-10']);
+  let fail = true;
+  const kvs = fakeKvs({ failBatch: (key) => (fail && failing.has(key) ? 'INTERNAL_SERVER_ERROR' : null) });
+  installedLongAgo(kvs);
+  for (const day of ['2026-11-17', '2026-11-10', '2026-10-30']) kvs.data.set(`budget:${day}`, { spent: 900000 });
+  const { spend, logs } = setup(T0, kvs);
+  // $2.70 spent in the 29 days before: $0.30 left. Counted as $0 the two days that failed would let $0.90 through.
+  assert.equal(await spend.reserve(900000), BUSY);
+  assert.equal(kvs.data.has('budget:2026-11-20'), false, 'nothing reserved');
+  assert.equal(kvs.data.get('budget:install').past, undefined, 'the days are not kept');
+  assert.ok(logs.includes('spend past days not read: 2 INTERNAL_SERVER_ERROR'), logs.join('\n'));
+  fail = false;
+  assert.equal((await spend.reserve(900000)).refusal.reason, 'budget', 'read again: $2.70 counted');
+  assert.ok((await spend.reserve(300000)).reserved);
+});
+
+test('a key the batch read reports as not there (KEY_NOT_FOUND) is a day with no spend; another code of the same key is not', async () => {
+  const kvs = fakeKvs();
+  installedLongAgo(kvs);
+  const { spend } = setup(T0, kvs);
+  assert.ok((await spend.reserve(1000000)).reserved, 'all 29 days not there');
+  assert.equal(kvs.data.get('budget:install').past.days.length, 29);
+  const other = fakeKvs({ failBatch: (key) => (key === 'budget:2026-11-18' ? 'NOT_FOUND_ENTITY' : null) });
+  installedLongAgo(other);
+  assert.equal(await setup(T0, other).spend.reserve(10000), BUSY);
+});
+
 // ——— src/limits.js ———
 test('the price of a call: from the list in credits, else the table, an unknown model at the dearest row; rounded up', () => {
   const listed = { models: [{ model: 'claude-sonnet-5', status: 'active', pricing: { inputCreditsPerMillionTokens: 20, outputCreditsPerMillionTokens: 20 } }] };
@@ -282,10 +316,28 @@ test('spendRefusal and refillAfter: the reserve must fit; when a refused check c
   assert.equal(refillAfter({ installedAt: longAgo, today: 0, past: [] }, DAY_LIMIT + 1, now), null, 'more than a day can ever give');
 });
 
-test('textTokens and the reserve of a call: above what the calls of the sample took, two characters a token, CJK at 1.5', () => {
+test('textTokens and the reserve of a call: above what the calls of the sample took, two ASCII characters a token, any other character at its UTF-8 bytes', () => {
   assert.equal(textTokens('abcd'), 2);
-  assert.equal(textTokens('漢字'), 3);
-  assert.equal(textTokens(`${'a'.repeat(2000)}${'漢'.repeat(2000)}`), 1000 + 3000);
+  assert.equal(textTokens('abc'), 2);
+  assert.equal(textTokens('漢字'), 6);
+  assert.equal(textTokens(`${'a'.repeat(2000)}${'漢'.repeat(2000)}`), 1000 + 6000);
+  // Every script outside ASCII: not below the bytes of its UTF-8 form (a token holds at least one byte).
+  const scripts = {
+    russian: 'Батарея под окном громко стучит',
+    korean_nfd: '회의실 창문 아래 라디에이터'.normalize('NFD'),
+    cjk_ext_b: '𠀀𠀁𠀂𠀃𠀄𠀅',
+    emoji: '🔥💧🚿🛠️🧯',
+    thai: 'หม้อน้ำใต้หน้าต่าง',
+    hindi: 'बैठक कक्ष की खिड़की',
+    lone_surrogate: 'a\ud800b',
+  };
+  for (const [name, text] of Object.entries(scripts)) {
+    const outside = [...text].filter((c) => c.codePointAt(0) > 0x7f).join('');
+    assert.ok(textTokens(text) >= Buffer.byteLength(outside, 'utf8'), `${name}: ${textTokens(text)} tokens`);
+  }
+  assert.equal(textTokens('Батарея'), 14, 'Cyrillic: two bytes a letter');
+  assert.equal(textTokens('𠀀'), 4, 'outside the BMP: four bytes');
+  assert.equal(Object.keys(limits).some((k) => /DENSE/.test(k)), false);
   const data = JSON.parse(readFileSync(new URL('../sample/marrowby-house.json', import.meta.url), 'utf8'));
   const building = { floors: data.floors.map((f) => ({ id: f.id, name: f.name, order: f.order, plan: { w: f.plan.w, h: f.plan.h }, labels: f.labels })) };
   const rows = data.issues.filter((i) => i.state !== 'done').map((i) => ({ key: i.id, summary: i.summary, description: i.description, pin: { floor: i.floor, x: i.x, y: i.y } }));
@@ -310,14 +362,31 @@ test('the code switches: the end date 20.02.2027, the switch for all, the list o
   const src = readFileSync(new URL('../src/guard-config.js', import.meta.url), 'utf8');
   assert.match(src, /^export const BLOCKED_CLOUD_IDS = \[(.*)\];$/m, 'the line the spend guard rewrites');
   assert.match(src, /^export const BUTTON_ENABLED = (true|false);$/m, 'the line the spend guard rewrites');
+  assert.equal(guard.NEW_INSTALLS_PAUSED_FROM, null, 'no new installation is paused in the code');
+  assert.match(src, /^export const NEW_INSTALLS_PAUSED_FROM = null;$/m, 'the line the spend guard rewrites');
   assert.equal(configRefusal(CONFIG, 'site-1', Date.UTC(2027, 1, 19, 23, 59)), null);
   assert.equal(configRefusal(CONFIG, 'site-1', Date.UTC(2027, 1, 20, 0, 0)), 'expired');
   assert.equal(configRefusal({ ...CONFIG, BUTTON_EXPIRES: 'not a date' }, 'site-1', T0), 'expired', 'an unreadable date stops the model');
   assert.equal(configRefusal({ ...CONFIG, BUTTON_ENABLED: false }, 'site-1', T0), 'disabled');
   assert.equal(configRefusal({ ...CONFIG, BLOCKED_CLOUD_IDS: ['site-1'] }, 'site-1', T0), 'blocked');
   assert.equal(configRefusal({ ...CONFIG, BLOCKED_CLOUD_IDS: ['site-1'] }, 'site-2', T0), null);
+  assert.equal(configRefusal({ ...CONFIG, BLOCKED_CLOUD_IDS: ['SITE-1'] }, 'site-1', T0), 'blocked', 'in any case');
+  assert.equal(configRefusal({ ...CONFIG, BLOCKED_CLOUD_IDS: ['site-1'] }, 'Site-1', T0), 'blocked');
   assert.equal(siteOf('ari:cloud:jira::site/da91c35f-1234-4abc-9def-0123456789ab'), 'da91c35f-1234-4abc-9def-0123456789ab');
   assert.equal(siteOf(undefined), 'unknown');
+});
+
+test('new installations paused: from the moment on, an installation made then or later is refused; before it, not; an unreadable date or moment, refused', () => {
+  const at = '2026-12-01T00:00:00Z';
+  const from = Date.parse(at);
+  const paused = { ...CONFIG, NEW_INSTALLS_PAUSED_FROM: at };
+  assert.equal(limits.newInstallRefusal(CONFIG, from), null, 'no constant: nothing paused');
+  assert.equal(limits.newInstallRefusal({ ...CONFIG, NEW_INSTALLS_PAUSED_FROM: null }, from), null);
+  assert.equal(limits.newInstallRefusal(paused, from - 1), null, 'installed before');
+  assert.equal(limits.newInstallRefusal(paused, from), 'new_install');
+  assert.equal(limits.newInstallRefusal(paused, from + 1), 'new_install');
+  assert.equal(limits.newInstallRefusal({ ...CONFIG, NEW_INSTALLS_PAUSED_FROM: 'not a date' }, from - 1), 'new_install');
+  assert.equal(limits.newInstallRefusal(paused, NaN), 'new_install');
 });
 
 test('the feature flag: off by a rule - blocked; off for all - disabled; no rule for the environment, absent or unread - on', () => {

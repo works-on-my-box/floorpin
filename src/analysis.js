@@ -16,7 +16,7 @@ import { buildingKey, normalizeBuilding } from './logic.js';
 import { call, searchOpenIssues, issuesByKeys } from './jira.js';
 import { toPlanRow, KIND_KEY, HINT_KEY, readKind, adfText, TEXT_MAX } from './hints.js';
 import { clusterPrompt, checkClusterReply, kindBatches, kindBatchPrompt, readKindReply, modelKind } from './model.js';
-import { callReserve, configRefusal, flagRefusal, siteOf, usd } from './limits.js';
+import { callReserve, configRefusal, flagRefusal, newInstallRefusal, siteOf, usd } from './limits.js';
 import { makeSpend } from './spend.js';
 import * as guardConfig from './guard-config.js';
 import { suggestKey, checkPlan, nextRecord, readRecord } from './suggest.js';
@@ -78,6 +78,14 @@ async function inTurns(list, size, fn) {
   for (let i = 0; i < list.length; i += size) await Promise.all(list.slice(i, i + size).map(fn));
 }
 
+// Promise.all that waits for every call before it fails: the spend is settled only after the last call.
+async function allDone(list) {
+  const done = await Promise.allSettled(list);
+  const failed = done.find((d) => d.status === 'rejected');
+  if (failed) throw failed.reason;
+  return done.map((d) => d.value);
+}
+
 // site: {cloudId, installContext, environmentId, environmentType} of the person who started it; again: a request key
 // of a suggestion whose place changed ("Check again"); progress(done, total) — the job record.
 // Returns {calls, cost, places, requests, hints, kinds, errors, writeErrors, refused?, nothing?}; refused: {reason:
@@ -94,7 +102,13 @@ export async function runCheck(projectId, { site = {}, again = null, progress = 
   if (!plan.judge.length && !plan.kinds.length) return { ...result, nothing: true };
 
   const cloudId = site.cloudId || siteOf(site.installContext);
-  const off = configRefusal(env.guardConfig, cloudId, t0) ?? flagRefusal(await env.checkFlag(site));
+  let off = configRefusal(env.guardConfig, cloudId, t0) ?? flagRefusal(await env.checkFlag(site));
+  // New installations paused (src/guard-config.js): the moment of this installation, before any reserve or call.
+  if (!off && env.guardConfig.NEW_INSTALLS_PAUSED_FROM != null) {
+    const b = await env.spend.base();
+    if (b.busy) return { ...result, refused: { reason: 'busy' } };
+    off = newInstallRefusal(env.guardConfig, b.installedAt);
+  }
   if (off) {
     env.log(`guard deny reason=${off} site=${cloudId}`);
     return { ...result, refused: { reason: 'off' } };
@@ -111,19 +125,22 @@ export async function runCheck(projectId, { site = {}, again = null, progress = 
   const held = await env.spend.reserve(need);
   if (held.busy) return { ...result, refused: { reason: 'busy' } };
   if (held.refusal) {
-    const hours = held.refusal.refill ? held.refusal.refill.hours : 24;
-    const until = new Date(env.now() + hours * HOUR_MS).toISOString();
+    // A check no day of the limit has room for is paused with no end ("for now" on the page).
+    const { refill } = held.refusal;
+    const paused = refill ? { reason: 'budget', until: new Date(env.now() + refill.hours * HOUR_MS).toISOString() } : { reason: 'budget' };
     env.log(`guard deny reason=budget site=${cloudId} need=${usd(need)}`);
-    await env.kvs.set(suggestKey(projectId), { ...readRecord(record), paused: { reason: 'budget', until } });
-    return { ...result, refused: { reason: 'budget', until } };
+    await env.kvs.set(suggestKey(projectId), { ...readRecord(record), paused });
+    return { ...result, refused: paused };
   }
 
   // The batches of kinds, as far as can be told before the places: the requests outside them.
   const inPlaces = new Set(plan.judge.flatMap((p) => p.keys));
   let total = placeCalls.length + kindBatches(plan.kinds.filter((r) => !inPlaces.has(r.key))).length;
   let done = 0;
-  const step = () => { done += 1; return progress(done, total); };
-  // One call, and once more if it failed or its reply could not be read.
+  // A record of the progress that could not be written does not stop the calls under way.
+  const step = () => { done += 1; return progress(done, total).catch((e) => env.log(`suggest progress not saved: ${(e && (e.code || e.name)) || 'error'}`)); };
+  // One call, and once more if it failed and cost nothing: a reply that was paid for (cut off at the output limit, or
+  // unreadable) is not asked again, as the reserve holds one call.
   const ask = async (prompt) => {
     let reply;
     for (let attempt = 1; attempt <= 2; attempt += 1) {
@@ -133,13 +150,14 @@ export async function runCheck(projectId, { site = {}, again = null, progress = 
       result.cost += Number(reply.cost) || 0;
       if (!reply.error) break;
       env.log(`suggest step=${prompt.step} attempt=${attempt} failed: ${reply.error}`);
+      if (Number(reply.cost) > 0) break;
     }
     return reply;
   };
 
   try {
     await progress(0, total);
-    const judged = await Promise.all(placeCalls.map(async ({ place, prompt }) => {
+    const judged = await allDone(placeCalls.map(async ({ place, prompt }) => {
       const reply = await ask(prompt);
       await step();
       return reply.error ? { place, error: reply.error } : { place, checked: checkClusterReply(reply.data, place.rows, { at, model }) };
@@ -158,7 +176,7 @@ export async function runCheck(projectId, { site = {}, again = null, progress = 
     const left = plan.kinds.filter((r) => !kinds.has(r.key));
     const batches = left.length ? kindBatches(left) : [];
     total = placeCalls.length + batches.length;
-    const read = await Promise.all(batches.map(async (b) => {
+    const read = await allDone(batches.map(async (b) => {
       const reply = await ask(kindBatchPrompt(b));
       await step();
       return reply.error ? { error: reply.error } : readKindReply(reply.data, b, { at });

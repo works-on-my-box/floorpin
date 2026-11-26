@@ -4,7 +4,7 @@
 import { chat, list } from '@forge/llm';
 import { kvs } from '@forge/kvs';
 import { MODEL_PREFERENCE, chooseModel, chatRequest, readReply } from './model.js';
-import { priceOf, callCost, usd } from './limits.js';
+import { priceOf, callCost, callInput, callReserve, usd } from './limits.js';
 
 const MODELS_KEY = 'llm:models';
 
@@ -33,7 +33,9 @@ export async function pickModel(now = Date.now()) {
 
 // prompt: from clusterPrompt or kindBatchPrompt; price from pickModel; site: the cloudId.
 // Returns {data, ms, usage, cost} or {error, ms, usage, cost}; cost in micro-dollars. A call refused for its
-// temperature spends no tokens: only the call made again without it counts.
+// temperature spends no tokens: only the call made again without it counts. A reply without its input tokens costs
+// the reserve of the call, one without its output tokens the output at the limit of the prompt (the log says
+// usage=missing); in_est in the log is the input the reserve counted.
 export async function callModel(prompt, model, { price, site } = {}) {
   const t0 = Date.now();
   const request = chatRequest(prompt, model);
@@ -49,9 +51,13 @@ export async function callModel(prompt, model, { price, site } = {}) {
     }
     const ms = Date.now() - t0;
     const usage = (res && res.usage) || {};
-    const cost = price ? callCost(usage, price) : 0;
+    const input = Number(usage.input_tokens);
+    const output = usage.output_tokens == null ? NaN : Number(usage.output_tokens);
+    const missing = !(input > 0) || !(output >= 0);
+    let cost = 0;
+    if (price) cost = input > 0 ? callCost({ input_tokens: input, output_tokens: output >= 0 ? output : prompt.maxOutputTokens }, price) : callReserve(prompt, price);
     const finish = res && res.choices && res.choices[0] ? res.choices[0].finish_reason : undefined;
-    console.log(`llm step=${prompt.step} model=${model} ms=${ms} in=${usage.input_tokens} out=${usage.output_tokens} cost_usd=${usd(cost)} finish=${finish} site=${site}`);
+    console.log(`llm step=${prompt.step} model=${model} ms=${ms} in=${usage.input_tokens} in_est=${callInput(prompt)} out=${usage.output_tokens} cost_usd=${usd(cost)} finish=${finish} site=${site}${missing ? ' usage=missing' : ''}`);
     return { ...readReply(res), ms, usage, cost };
   } catch (err) {
     const ms = Date.now() - t0;
