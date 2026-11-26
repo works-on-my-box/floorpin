@@ -14,6 +14,7 @@ import { pageSuggestions, needsCheck, pausedLine } from '../../../src/suggest.js
 import { withProgress, firmReturns, returnsLine, jobPagePath } from '../../../src/firm.js';
 
 const MAX_PAGES = 20; // до 2000 открытых заявок
+const REREAD_AGAIN_MS = 10000; // second quiet re-read after the tab is shown again
 const STATUS_FILTERS = [['all', 'All open'], ['todo', STATUS_LABELS.todo], ['progress', STATUS_LABELS.progress]];
 
 const remembered = {
@@ -72,8 +73,15 @@ export default function App({ ctx }) {
   const closedAsked = useRef(false);
   const cardRef = useRef(null);
   const today = useMemo(localDate, []);
+  // Quiet re-read of the requests (the tab is shown again): what the page is doing now, the calls of the person
+  // still waiting for an answer, and a counter of changes to the rows made here since a re-read began.
+  const pageNow = useRef(null);
+  const waiting = useRef(0);
+  const rowsTouched = useRef(0);
+  const rereading = useRef(false);
 
   const loadIssues = useCallback(async () => {
+    rowsTouched.current += 1;
     setIssues({ state: 'loading', more: false, error: '' });
     try {
       let all = [];
@@ -91,6 +99,57 @@ export default function App({ ctx }) {
       setIssues({ state: 'error', more: false, error: e.message });
     }
   }, []);
+
+  // The person is in the middle of something on the page, or the page has not finished loading: no re-read then.
+  // The open "Send …?" question, the reason form of a return and a pin being dragged live inside the panels and the
+  // plan, so they are seen by their elements.
+  const busyNow = useCallback(() => {
+    const p = pageNow.current;
+    return !p || p.phase !== 'ready' || p.issues === 'loading' || !p.floors || p.sending !== null || p.stepping !== null
+      || p.viewBusy !== null || p.placing !== null || p.adding || p.sampleBusy || p.confirmRemove || waiting.current > 0
+      || !!document.querySelector('.fp-confirm, .fp-return, .fp-plan--dragging');
+  }, []);
+
+  // All pages are read first, then the rows are replaced at once; nothing else on the page changes. A change made
+  // here meanwhile (a job sent, confirmed or returned, a pin, a kind of work) is newer than this answer: it is kept.
+  const reread = useCallback(async () => {
+    if (rereading.current || busyNow()) return;
+    rereading.current = true;
+    const touched = rowsTouched.current;
+    try {
+      let all = [];
+      let token = null;
+      let pages = 0;
+      do {
+        const r = await call('listIssues', token ? { nextPageToken: token } : {});
+        all = all.concat(r.issues);
+        token = r.nextPageToken;
+        pages += 1;
+      } while (token && pages < MAX_PAGES);
+      if (rowsTouched.current !== touched || busyNow()) return;
+      setRows(all);
+      setIssues({ state: 'ready', more: !!token, error: '' });
+    } catch (e) {
+      console.warn('[floorpin] requests were not read again', e);
+    } finally {
+      rereading.current = false;
+    }
+  }, [busyNow]);
+
+  // Back on the tab (after the portal: a tenant's new request, a firm's "Mark job done"): read the requests again
+  // at once, and once more 10 s later if the tab is still shown.
+  useEffect(() => {
+    let again = null;
+    const onVisibility = () => {
+      clearTimeout(again);
+      again = null;
+      if (document.visibilityState !== 'visible') return;
+      reread();
+      again = setTimeout(() => { again = null; if (document.visibilityState === 'visible') reread(); }, REREAD_AGAIN_MS);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => { document.removeEventListener('visibilitychange', onVisibility); clearTimeout(again); };
+  }, [reread]);
 
   const sample = useSample({
     onFinished: (job, summary) => {
@@ -163,6 +222,10 @@ export default function App({ ctx }) {
 
   const floors = building ? building.floors : [];
   const floor = floors.find((f) => f.id === floorId) || null;
+  pageNow.current = {
+    phase, issues: issues.state, floors: floors.length, sending, stepping, viewBusy, placing, adding,
+    sampleBusy: sample.busy, confirmRemove,
+  };
 
   useEffect(() => {
     if (!floor) return undefined;
@@ -262,6 +325,7 @@ export default function App({ ctx }) {
 
   // The firm's side on this page: Confirm / Return (a job or one request), the firm's returns, "View as".
   async function stepJob({ action, keys, note, id, firm }) {
+    rowsTouched.current += 1;
     setStepping(id);
     setFailures((f) => ({ ...f, [id]: [] }));
     try {
@@ -312,16 +376,20 @@ export default function App({ ctx }) {
 
   function setKind(key, kind) {
     const before = rows.find((r) => r.key === key);
+    rowsTouched.current += 1;
+    waiting.current += 1;
     setRows((rs) => replaceRow(rs, key, { kind: { v: 1, kind, by: 'user', at: null } }));
     call('setKind', { issueKey: key, kind })
       .then((r) => setRows((rs) => replaceRow(rs, key, { kind: r.kind })))
       .catch((e) => {
         setRows((rs) => replaceRow(rs, key, { kind: before ? before.kind : null }));
         flag('error', `The kind of work of ${key} was not saved`, e.message);
-      });
+      })
+      .finally(() => { waiting.current -= 1; });
   }
 
   async function sendJob({ keys, firm, repeatOf, hintId }) {
+    rowsTouched.current += 1;
     setSending(hintId);
     setFailures((f) => ({ ...f, [hintId]: [] }));
     try {
@@ -357,13 +425,16 @@ export default function App({ ctx }) {
   function savePin(key, x, y, placed) {
     const before = rows.find((r) => r.key === key);
     const pin = makePin(floor.id, x, y);
+    rowsTouched.current += 1;
+    waiting.current += 1;
     setRows((rs) => replacePin(rs, key, pin));
     call('setPin', { issueKey: key, floorId: floor.id, x: pin.x, y: pin.y })
       .then(() => { if (placed) flag('success', `${key} is on ${floor.name}`); })
       .catch((e) => {
         setRows((rs) => replacePin(rs, key, before ? before.pin : null));
         flag('error', placed ? `${key} was not placed` : `${key} was not moved`, e.message);
-      });
+      })
+      .finally(() => { waiting.current -= 1; });
   }
 
   function floorAdded(next, added) {

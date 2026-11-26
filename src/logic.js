@@ -180,6 +180,34 @@ export function migrationStep(properties, building) {
 export const portalFloors = (building) => ((building && building.floors) || [])
   .map((f) => ({ id: f.id, name: f.name, w: f.plan.w, h: f.plan.h }));
 
+// Только что созданные заявки проекта: запись хранилища recent:<projectId> = {keys: [{key, at}]}, at — миллисекунды.
+// Поиск Jira видит новую заявку не сразу (на свежем сайте — до минуты), поэтому страница плана первые полчаса
+// читает такие заявки ещё и по ключам. Новейшие первыми, не больше RECENT_MAX.
+export const recentKey = (projectId) => `recent:${projectId}`;
+export const RECENT_MAX = 20;
+export const RECENT_MS = 30 * 60 * 1000;
+
+// Записи моложе получаса, по одной на ключ, новейшие первыми; всё не по форме пропускается.
+function recentEntries(record, now) {
+  const list = isObj(record) && Array.isArray(record.keys) ? record.keys : [];
+  const seen = new Set();
+  const out = [];
+  for (const e of [...list].filter((x) => isObj(x) && finite(x.at)).sort((a, b) => b.at - a.at)) {
+    if (typeof e.key !== 'string' || !ISSUE_KEY_RE.test(e.key) || seen.has(e.key) || !(now - e.at <= RECENT_MS)) continue;
+    seen.add(e.key);
+    out.push({ key: e.key, at: e.at });
+  }
+  return out.slice(0, RECENT_MAX);
+}
+
+// Ключи, которые страница плана читает к поиску.
+export const recentKeys = (record, now) => recentEntries(record, now).map((e) => e.key);
+
+// Запись после новой заявки: она первой, тот же ключ — один раз, старше получаса и сверх RECENT_MAX — выброшены.
+export const withRecent = (record, key, now) => ({
+  keys: [{ key, at: now }, ...recentEntries(record, now).filter((e) => e.key !== key)].slice(0, RECENT_MAX),
+});
+
 // Категория статуса Jira → группа булавки.
 export function statusGroup(categoryKey) {
   if (categoryKey === 'indeterminate') return 'progress';

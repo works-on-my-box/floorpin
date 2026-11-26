@@ -6,7 +6,7 @@ import { NeedsAuthenticationError } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import {
   buildingKey, normalizeBuilding, floorInputError, withFloor, makePin, readPin, ISSUE_KEY_RE,
-  pinOf, placeName, migrationStep, portalFloors,
+  pinOf, placeName, migrationStep, portalFloors, recentKey, recentKeys, withRecent,
 } from './logic';
 import {
   AppError, myProjectPermissions, searchOpenIssues, issueInProject, putPin, createPlansIssue, attachPlan, planBytes,
@@ -134,16 +134,23 @@ define('planImage', async (req) => {
 });
 
 // Открытые заявки проекта (страница до 100) с булавками — от имени пользователя. На первой странице к поиску
-// добавляются заявки примера, прочитанные по ключам: поиск на свежем сайте их первые минуты не видит.
+// добавляются заявки, прочитанные по ключам, — только что созданные (запись recent:<projectId>, полчаса) и заявки
+// примера: поиск на свежем сайте их первые минуты не видит. Заявка, которой человек не видит или которой уже нет,
+// в ответ чтения по ключам не попадает.
 define('listIssues', async (req) => {
   const projectId = projectOf(req);
   const token = req.payload && typeof req.payload.nextPageToken === 'string' ? req.payload.nextPageToken : undefined;
-  const [building, page, record] = await Promise.all([
+  const [building, page, record, recent] = await Promise.all([
     loadBuilding(projectId), searchOpenIssues(projectId, token), token ? null : kvs.get(sampleKey(projectId)),
+    token ? null : kvs.get(recentKey(projectId)),
   ]);
-  const sampleKeys = ((record && record.issues) || []).filter(Boolean);
-  const byKey = sampleKeys.length ? (await issuesByKeys(sampleKeys)).map(toPlanRow).filter((r) => r.status.group !== 'done') : [];
+  const fresh = token ? [] : recentKeys(recent, Date.now());
+  const keys = [...new Set([...fresh, ...((record && record.issues) || []).filter(Boolean)])];
+  const byKey = keys.length ? (await issuesByKeys(keys)).map(toPlanRow).filter((r) => r.status.group !== 'done') : [];
   const found = (page.issues || []).map(toPlanRow);
+  const seen = new Set(found.map((r) => r.key));
+  const ahead = byKey.filter((r) => fresh.includes(r.key) && !seen.has(r.key) && r.key !== building.plansIssue).length;
+  if (ahead) console.log(`[floorpin] plan: ${ahead} new request(s) read by key ahead of the search`);
   const issues = mergeRows(found, byKey).filter((r) => r.key !== building.plansIssue);
   return { issues, nextPageToken: page.isLast === false && page.nextPageToken ? page.nextPageToken : null };
 });
@@ -416,6 +423,18 @@ export async function sampleWorker(event) {
 const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const TRIES = 4;
 
+// Новая заявка проекта с этажами — в запись recent:<projectId> (страница плана прочтёт её по ключу, пока её не видит
+// поиск). Запись читается и пишется целиком: два события в одну долю секунды могут потерять один ключ — такую
+// заявку минутой позже покажет поиск; защиты от этого нет намеренно. Сбой записи перенос булавки не останавливает.
+async function rememberCreated(projectId, key) {
+  try {
+    const k = recentKey(projectId);
+    await kvs.set(k, withRecent(await kvs.get(k), key, Date.now()));
+  } catch (e) {
+    console.error(`[floorpin] ${key}: not kept as a new request (${e && e.message})`);
+  }
+}
+
 export async function onIssueCreated(event) {
   const key = event && event.issue && event.issue.key;
   if (typeof key !== 'string' || !ISSUE_KEY_RE.test(key)) return;
@@ -424,11 +443,13 @@ export async function onIssueCreated(event) {
     const fromEvent = event.issue.fields && event.issue.fields.project && event.issue.fields.project.id;
     let building = fromEvent ? await loadBuilding(String(fromEvent)) : null;
     if (building && !building.floors.length) return; // у проекта нет здания — булавки быть не может
+    if (building) await rememberCreated(String(fromEvent), key);
     for (let attempt = 1; attempt <= TRIES; attempt += 1) {
       const state = await issuePinState(key);
       if (!building) {
         building = await loadBuilding(state.projectId);
         if (!building.floors.length) return;
+        await rememberCreated(state.projectId, key);
       }
       const step = migrationStep(state.properties, building);
       if (step.action === 'write') {

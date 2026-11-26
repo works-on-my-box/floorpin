@@ -4,6 +4,7 @@ import {
   buildingKey, normalizeBuilding, emptyBuilding, nextFloorId, cleanFloorName, floorInputError, withFloor,
   toFraction, makePin, readPin, statusGroup, toIssueRow, openIssuesJql, splitByPin, filterPins, countByStatus,
   replacePin, isDrag, grabOffset, dragTo, fitWithin, canSendOriginal, encodingLadder, UPLOAD_BUDGET, ISSUE_KEY_RE, PIN_KEY,
+  recentKey, recentKeys, withRecent, RECENT_MAX, RECENT_MS,
 } from '../src/logic.js';
 
 const row = (key, group, pin) => ({ key, summary: key, status: { name: group, group }, pin });
@@ -167,4 +168,55 @@ test('a dragged pin keeps the offset from the point it was grabbed by, and stays
   const off = grabOffset({ x: 0.5, y: 0.5 }, { x: 0.5, y: 0.47 });
   assert.deepEqual(dragTo({ x: 0.6, y: 0.27 }, off), { x: 0.6, y: 0.3 });
   assert.deepEqual(dragTo({ x: 1, y: 0.99 }, off), { x: 1, y: 1 });
+});
+
+// Только что созданные заявки (recent:<projectId>): страница плана читает их по ключам, пока их не видит поиск.
+const T = Date.UTC(2026, 10, 26, 3, 0, 0);
+const MIN = 60 * 1000;
+
+test('recent requests: a new key is read; the same key twice is kept once, at its newest time', () => {
+  assert.equal(recentKey('10235'), 'recent:10235');
+  const one = withRecent(null, 'FAC-341', T);
+  assert.deepEqual(one, { keys: [{ key: 'FAC-341', at: T }] });
+  assert.deepEqual(recentKeys(one, T + MIN), ['FAC-341']);
+  const two = withRecent(withRecent(one, 'FAC-342', T + MIN), 'FAC-341', T + 2 * MIN);
+  assert.deepEqual(two.keys, [{ key: 'FAC-341', at: T + 2 * MIN }, { key: 'FAC-342', at: T + MIN }]);
+  assert.deepEqual(recentKeys(two, T + 3 * MIN), ['FAC-341', 'FAC-342']);
+  // a record written twice for one key by two events: read once
+  assert.deepEqual(recentKeys({ keys: [{ key: 'FAC-1', at: T }, { key: 'FAC-1', at: T - MIN }] }, T), ['FAC-1']);
+});
+
+test('recent requests: the 21st key pushes out the oldest; newest first', () => {
+  let rec = null;
+  for (let i = 1; i <= RECENT_MAX + 1; i += 1) rec = withRecent(rec, `FAC-${i}`, T + i * 1000);
+  assert.equal(RECENT_MAX, 20);
+  assert.equal(rec.keys.length, 20);
+  const keys = recentKeys(rec, T + 30 * 1000);
+  assert.equal(keys.length, 20);
+  assert.equal(keys[0], 'FAC-21');
+  assert.equal(keys.at(-1), 'FAC-2');
+  assert.ok(!keys.includes('FAC-1'), 'the oldest is gone');
+  // a record longer than the limit (written by an older version, or by hand): only the newest 20 are read
+  const long = { keys: Array.from({ length: 25 }, (_, i) => ({ key: `FAC-${i + 1}`, at: T - i * 1000 })) };
+  assert.deepEqual(recentKeys(long, T), long.keys.slice(0, 20).map((e) => e.key));
+});
+
+test('recent requests: older than 30 minutes is not read and is dropped on the next write', () => {
+  assert.equal(RECENT_MS, 30 * MIN);
+  const rec = { keys: [{ key: 'FAC-3', at: T - MIN }, { key: 'FAC-2', at: T - 30 * MIN }, { key: 'FAC-1', at: T - 30 * MIN - 1 }] };
+  assert.deepEqual(recentKeys(rec, T), ['FAC-3', 'FAC-2'], 'exactly 30 minutes is still read');
+  assert.deepEqual(recentKeys(rec, T + 30 * MIN), []);
+  assert.deepEqual(withRecent(rec, 'FAC-4', T).keys.map((e) => e.key), ['FAC-4', 'FAC-3', 'FAC-2']);
+  assert.deepEqual(withRecent(rec, 'FAC-4', T + 29 * MIN).keys.map((e) => e.key), ['FAC-4', 'FAC-3']);
+});
+
+test('recent requests: a record not in shape reads as an empty list and is replaced on write', () => {
+  for (const bad of [null, undefined, 'FAC-1', 7, [], ['FAC-1'], {}, { keys: null }, { keys: 'FAC-1' }, { keys: { key: 'FAC-1', at: T } },
+    { keys: ['FAC-1', 'FAC-2'] }, { keys: [null, 5, [], { key: 'FAC-1' }, { key: 'FAC-1', at: 'now' }, { key: 'FAC-1', at: NaN }] },
+    { keys: [{ key: 'fac-1', at: T }, { key: 'FAC-0', at: T }, { key: 'FAC-1/../x', at: T }, { key: '', at: T }, { key: 341, at: T }] }]) {
+    assert.deepEqual(recentKeys(bad, T), [], JSON.stringify(bad));
+    assert.deepEqual(withRecent(bad, 'FAC-9', T), { keys: [{ key: 'FAC-9', at: T }] }, JSON.stringify(bad));
+  }
+  // good entries next to broken ones are kept
+  assert.deepEqual(recentKeys({ keys: [{ key: 'bad key', at: T }, { key: 'FAC-5', at: T - MIN }, null] }, T), ['FAC-5']);
 });
