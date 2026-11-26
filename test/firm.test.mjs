@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   jobStep, cleanNote, stateSince, doneComment, CONFIRM_COMMENT, returnComment, notMemberText, jobProgress, progressLine,
-  withProgress, firmReturns, returnsLine, firmJobs, isMember, NOTE_MAX, wikiText, wikiDone, wikiReturn,
+  withProgress, firmReturns, returnsLine, firmJobs, isMember, NOTE_MAX, wikiText, wikiDone, wikiReturn, requestJobRows,
+  jobPagePath,
 } from '../src/firm.js';
 import { readJob, makeJob, jobsList } from '../src/hints.js';
 
@@ -221,6 +222,38 @@ test('the firm\'s job when it is back with the firm, marked done, and confirmed'
   // a job of more than 10 requests is marked 10 at a time
   const many = Array.from({ length: 12 }, (_, i) => row(`FPLAB-${200 + i}`, sent(), { pin: pin('f2') }));
   assert.equal(firmJobs(many, '57', floors)[0].markKeys.length, 10);
+});
+
+test('the job of a request in the portal: the rows of its firm and its lead request only; a job of one request — none', () => {
+  const g2 = (lead = 'FPLAB-186') => makeJob({ orgId: '57', lead, at: T0 });
+  const rows = [
+    row('FPLAB-186', g2(), { pin: pin('f4') }), row('FPLAB-187', { ...g2(), state: 'done' }, { pin: pin('f4') }),
+    row('FPLAB-188', g2(), { pin: pin('f3') }),
+    row('FPLAB-190', g2('FPLAB-190'), { pin: pin('f4') }), // another job of the same firm, of one request
+    row('FPLAB-191', makeJob({ orgId: '56', lead: 'FPLAB-186', at: T0 }), { pin: pin('f4') }), // another firm
+    row('FPLAB-192', null, { pin: pin('f4') }), // not sent
+  ];
+  for (const key of ['FPLAB-186', 'FPLAB-187', 'FPLAB-188']) {
+    assert.deepEqual(requestJobRows(rows, key).map((r) => r.key), ['FPLAB-186', 'FPLAB-187', 'FPLAB-188'], key);
+  }
+  assert.equal(requestJobRows(rows, 'FPLAB-190'), null); // its job is this request alone
+  assert.equal(requestJobRows(rows, 'FPLAB-191'), null); // the only request of its firm's job
+  assert.equal(requestJobRows(rows, 'FPLAB-192'), null); // not at a firm
+  assert.equal(requestJobRows(rows, 'FPLAB-999'), null); // not among the rows
+  assert.equal(requestJobRows(undefined, 'FPLAB-186'), null); // portalJobs without rows: not in the firm
+  assert.equal(requestJobRows([], 'FPLAB-186'), null);
+  // a request with no lead is the lead of its own job
+  const own = [row('FPLAB-200', { ...g2(), lead: undefined }), row('FPLAB-201', g2('FPLAB-200')), row('FPLAB-202', g2())];
+  assert.deepEqual(requestJobRows(own, 'FPLAB-201').map((r) => r.key), ['FPLAB-200', 'FPLAB-201']);
+});
+
+test('"View as" and "Open the portal" open the portal page of the lead request of the job at the button', () => {
+  const g2 = makeJob({ orgId: '57', lead: 'FPLAB-187', at: T0 });
+  const rows = ['FPLAB-186', 'FPLAB-187', 'FPLAB-188'].map((k) => row(k, g2));
+  const [job] = jobsList(rows, { 57: 'Tessmere Air' });
+  assert.equal(jobPagePath('/servicedesk/customer/portal/46', job), '/servicedesk/customer/portal/46/FPLAB-187');
+  assert.equal(jobPagePath('/servicedesk/customer/portal/5', { lead: 'FAC-331' }), '/servicedesk/customer/portal/5/FAC-331');
+  assert.equal(jobPagePath('/servicedesk/customer/portal/46', null), '/servicedesk/customer/portal/46');
 });
 
 test('isMember: the account of the call among the users of the organization', () => {

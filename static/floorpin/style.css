@@ -502,3 +502,10 @@ body.fp-portal-jobs { padding: 0; }
 .fp-firm-done { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 8px; }
 .fp-firm-done-state { font-weight: 600; }
 .fp-firm-done .fp-note { align-self: stretch; margin: 0; }
+
+/* Portal request block (680 px; 326 px on a phone): the whole job of the request for a member of its firm — the open
+   request marked in the list, not a link; "Loading the job…" under the block until the job comes */
+.fp-firm-keys .fp-firm-key--current { margin: 0 -4px; padding: 2px 4px; border-radius: var(--fp-radius); background: var(--ds-background-selected, #E9F2FF); }
+.fp-key--current { color: var(--ds-text, #172B4D); font-weight: 600; cursor: default; }
+.fp-key--current:hover { text-decoration: none; }
+.fp-job-loading { margin-top: 8px; color: var(--ds-text-subtle, #44546F); }

@@ -1,6 +1,7 @@
 // The firm's side of a job: what marking done, confirming and returning do to the job of a request, the progress
-// of a job ("3 of 5 done"), the jobs of one firm for the portal, the firm's returns in the last 90 days and the texts
-// of the comments. Pure functions shared by the server and the page: no network, no platform calls.
+// of a job ("3 of 5 done"), the jobs of one firm for the portal and the job of one request there, the firm's returns in
+// the last 90 days and the texts of the comments. Pure functions shared by the server and the page: no network, no
+// platform calls.
 // Nobody's account is kept: who pressed comes from the call and is never written.
 import { sortKeys, keyNumber, floorList, floorGeometry } from './hints.js';
 
@@ -171,6 +172,21 @@ export function firmJobs(rows, orgId, floors, day = utcDay) {
     };
   }).sort((a, b) => keyNumber(a.lead) - keyNumber(b.lead));
 }
+
+// The job of the request open in the portal, for its request block: the rows of the firm's view (portalJobs) of the
+// same firm and the same lead request as the open one. The request is not among the rows, or its job is this request
+// alone — null: the block stays as it is.
+export function requestJobRows(rows, key) {
+  const own = (rows || []).find((r) => r && r.job && r.key === key);
+  if (!own) return null;
+  const lead = own.job.lead || own.key;
+  const list = rows.filter((r) => r && r.job && r.job.orgId === own.job.orgId && (r.job.lead || r.key) === lead);
+  return list.length > 1 ? list : null;
+}
+
+// Where "View as <firm> in the portal" and "Open the portal" go for a job of the plan page: the portal page of the
+// job's lead request, where the request block shows the whole job.
+export const jobPagePath = (portalPath, job) => (job && job.lead ? `${portalPath}/${job.lead}` : portalPath);
 
 // Is this person (accountId from the call) among the users of an organization (pages of the JSM answer)?
 export const isMember = (users, accountId) => !!accountId && (users || []).some((u) => u && u.accountId === accountId);

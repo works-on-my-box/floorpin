@@ -237,7 +237,10 @@ export function HintsPanel({ hints, jobs, selected, firmsReady, canEdit, check, 
                   />
                 )}
                 {canEdit && firmSide.sample(j.orgId) && jobs.findIndex((x) => x.orgId === j.orgId) === i && (
-                  <ViewAs firm={firmSide.sample(j.orgId)} busy={firmSide.viewBusy === j.orgId} onView={firmSide.onView} onOpen={firmSide.onOpenPortal} />
+                  <ViewAs
+                    firm={firmSide.sample(j.orgId)} busy={firmSide.viewBusy === j.orgId}
+                    onView={(orgId, on) => firmSide.onView(orgId, on, j)} onOpen={() => firmSide.onOpenPortal(j)}
+                  />
                 )}
               </li>
             ))}

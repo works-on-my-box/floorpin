@@ -11,7 +11,7 @@ import {
   KINDS, KIND_LABELS, KIND_LETTERS, effectiveKind, jobsList, repeatsOf, warrantyNote,
 } from '../../../src/hints.js';
 import { pageSuggestions, needsCheck, pausedLine } from '../../../src/suggest.js';
-import { withProgress, firmReturns, returnsLine } from '../../../src/firm.js';
+import { withProgress, firmReturns, returnsLine, jobPagePath } from '../../../src/firm.js';
 
 const MAX_PAGES = 20; // до 2000 открытых заявок
 const STATUS_FILTERS = [['all', 'All open'], ['todo', STATUS_LABELS.todo], ['progress', STATUS_LABELS.progress]];
@@ -282,12 +282,13 @@ export default function App({ ctx }) {
     }
   }
 
-  async function view(orgId, on) {
+  // job — the job the button stands at: the portal opens on the page of its lead request.
+  async function view(orgId, on, job) {
     setViewBusy(orgId);
     try {
       const r = await call(on ? 'viewAs' : 'stopViewAs', { orgId });
       setViewing((v) => ({ portalPath: r.portalPath || v.portalPath, firms: v.firms.map((f) => (f.orgId === orgId ? { ...f, viewing: r.viewing } : f)) }));
-      if (on && r.viewing && r.portalPath) openPage(r.portalPath).catch((e) => console.warn('[floorpin] portal', e));
+      if (on && r.viewing && r.portalPath) openPage(jobPagePath(r.portalPath, job)).catch((e) => console.warn('[floorpin] portal', e));
       flag('success', on ? `You see the portal as ${r.firm.name}` : `You are no longer in ${r.firm.name}`,
         r.settled === false ? 'Jira may take a few more seconds to show this in the portal.' : undefined);
     } catch (e) {
@@ -306,7 +307,7 @@ export default function App({ ctx }) {
     sample: (orgId) => viewing.firms.find((f) => f.orgId === orgId) || null,
     viewBusy,
     onView: view,
-    onOpenPortal: () => { if (viewing.portalPath) openPage(viewing.portalPath).catch((e) => console.warn('[floorpin] portal', e)); },
+    onOpenPortal: (job) => { if (viewing.portalPath) openPage(jobPagePath(viewing.portalPath, job)).catch((e) => console.warn('[floorpin] portal', e)); },
   };
 
   function setKind(key, kind) {
