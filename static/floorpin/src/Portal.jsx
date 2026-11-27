@@ -217,7 +217,10 @@ export function PortalRequest() {
   useEffect(() => { load(); }, []);
 
   const jobShown = firm && firm.phase === 'ready' && state.job;
-  const loadingJob = firm && firm.phase === 'loading' && (
+  // While the job is loading, "Mark done" of this one request is not shown: the job may be of several requests, and
+  // its "Mark job done" comes with it. A job of this request alone gets "Mark done" when the loading ends.
+  const jobLoading = !!firm && firm.phase === 'loading';
+  const loadingJob = jobLoading && (
     <div className="fp-portal-line fp-job-loading" role="status"><span className="fp-spinner" aria-hidden="true" />Loading the job…</div>
   );
   const requestJob = jobShown && (
@@ -234,7 +237,7 @@ export function PortalRequest() {
     return (
       <>
         <p className="fp-portal-line fp-subtle">{state.hasFloors ? 'No spot on the floor plan was marked for this request.' : NO_PLAN}</p>
-        {requestJob || (state.job && <FirmDone job={state.job} onDone={(job) => setState((st) => ({ ...st, job }))} />)}
+        {requestJob || (state.job && !jobLoading && <FirmDone job={state.job} onDone={(job) => setState((st) => ({ ...st, job }))} />)}
         {loadingJob}
       </>
     );
@@ -258,7 +261,7 @@ export function PortalRequest() {
           <div className="fp-portal-card">
             <PinPlan src={state.src} floorName={state.floor.name} pin={state.pin} onLoaded={planLoaded} />
           </div>
-          {state.job && <FirmDone job={state.job} onDone={(job) => setState((st) => ({ ...st, job }))} />}
+          {state.job && !jobLoading && <FirmDone job={state.job} onDone={(job) => setState((st) => ({ ...st, job }))} />}
         </>
       )}
       {loadingJob}
