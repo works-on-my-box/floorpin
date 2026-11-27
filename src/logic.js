@@ -32,13 +32,18 @@ export function normalizeBuilding(raw) {
   return { ...raw, v: 1, plansIssue: typeof raw.plansIssue === 'string' ? raw.plansIssue : null, floors };
 }
 
-// Идентификатор этажа: f1, f2… — следующий за наибольшим (уникален внутри здания).
-export function nextFloorId(floors) {
-  let max = 0;
-  for (const f of floors || []) {
-    const m = /^f(\d+)$/.exec(f.id || '');
-    if (m) max = Math.max(max, Number(m[1]));
-  }
+// Номер этажа из идентификатора f1, f2…; идентификатор другого вида — 0.
+export function floorNo(id) {
+  const m = /^f(\d+)$/.exec(id || '');
+  return m ? Number(m[1]) : 0;
+}
+
+// Идентификатор этажа: f1, f2… — следующий за наибольшим из номеров этажей и last, номера последнего выданного
+// (счётчик здания lastFloorNo). Номер убранного этажа так не выдаётся снова: заявка, у которой осталась булавка
+// на убранном этаже, не всплывёт на новом. У здания без счётчика номер считается от его этажей.
+export function nextFloorId(floors, last = 0) {
+  let max = Number.isInteger(last) && last > 0 ? last : 0;
+  for (const f of floors || []) max = Math.max(max, floorNo(f.id));
   return `f${max + 1}`;
 }
 
@@ -64,13 +69,13 @@ export function floorInputError(building, { name, w, h, mime, bytes }) {
 export function withFloor(building, { name, attachmentId, w, h }) {
   const floors = building.floors || [];
   const floor = {
-    id: nextFloorId(floors),
+    id: nextFloorId(floors, building.lastFloorNo),
     name: cleanFloorName(name),
     order: floors.reduce((m, f) => Math.max(m, (f.order ?? 0) + 1), 0),
     plan: { attachmentId: String(attachmentId), w, h },
     labels: [],
   };
-  return { building: { ...building, floors: [...floors, floor] }, floor };
+  return { building: { ...building, floors: [...floors, floor], lastFloorNo: floorNo(floor.id) }, floor };
 }
 
 export const round3 = (n) => Math.round(n * 1000) / 1000;

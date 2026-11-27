@@ -359,7 +359,7 @@ test('remove: back to the state before the sample; an organization used elsewher
   assert.deepEqual(after.attachments, before.attachments);
   assert.deepEqual(after.orgs, [...before.orgs, tarn.id].sort());
   assert.deepEqual(after.linked, [...before.linked, tarn.id].sort());
-  assert.deepEqual(after.building, before.building);
+  assert.deepEqual(after.building, { ...before.building, lastFloorNo: 4 }, 'the numbers of the sample floors stay given');
   assert.equal(env.kvs.m.has(sampleKey(P)), false, 'the sample record is erased');
   // организации удалены от имени пользователя и с телом {} (без тела поддельная Jira, как настоящая, отвечает 415);
   // от имени приложения удаление организации не вызывается нигде

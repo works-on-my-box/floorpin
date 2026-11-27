@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildingKey, normalizeBuilding, emptyBuilding, nextFloorId, cleanFloorName, floorInputError, withFloor,
+  buildingKey, normalizeBuilding, emptyBuilding, nextFloorId, floorNo, cleanFloorName, floorInputError, withFloor,
   toFraction, makePin, readPin, statusGroup, toIssueRow, openIssuesJql, splitByPin, filterPins, countByStatus,
   replacePin, isDrag, grabOffset, dragTo, fitWithin, canSendOriginal, encodingLadder, UPLOAD_BUDGET, ISSUE_KEY_RE, PIN_KEY,
   recentKey, recentKeys, withRecent, RECENT_MAX, RECENT_MS,
@@ -35,6 +35,16 @@ test('nextFloorId continues after the largest id', () => {
   assert.equal(nextFloorId([{ id: 'f1' }, { id: 'f7' }, { id: 'zz' }]), 'f8');
 });
 
+test('nextFloorId continues after the last number given, even when its floor is gone', () => {
+  assert.equal(nextFloorId([], 4), 'f5');
+  assert.equal(nextFloorId([{ id: 'f2' }], 4), 'f5');
+  assert.equal(nextFloorId([{ id: 'f6' }], 4), 'f7', 'a floor above the counter still counts');
+  assert.equal(nextFloorId([{ id: 'f2' }], undefined), 'f3', 'a building without the counter: from its floors');
+  assert.equal(nextFloorId([{ id: 'f2' }], 'x'), 'f3');
+  assert.equal(floorNo('f12'), 12);
+  assert.equal(floorNo('zz'), 0);
+});
+
 test('floor input is checked before upload', () => {
   const b = { floors: [{ id: 'f1', name: 'Level 3', plan: {} }] };
   const ok = { name: ' Level  4 ', w: 1600, h: 1000, mime: 'image/png', bytes: 1000 };
@@ -56,6 +66,16 @@ test('withFloor appends a floor with the next id and order and an empty label li
   assert.equal(second.floor.id, 'f2');
   assert.equal(second.floor.order, 1);
   assert.equal(second.building.floors.length, 2);
+  assert.equal(second.building.lastFloorNo, 2, 'the building keeps the last number given');
+});
+
+test('withFloor does not give the number of a floor that is gone', () => {
+  const { building, floor } = withFloor({ v: 1, plansIssue: 'FPLAB-9', floors: [], lastFloorNo: 4 }, { name: 'Level 5', attachmentId: 1, w: 10, h: 10 });
+  assert.equal(floor.id, 'f5');
+  assert.equal(building.lastFloorNo, 5);
+  const old = withFloor({ v: 1, plansIssue: 'FPLAB-9', floors: [{ id: 'f3', order: 0, plan: {} }] }, { name: 'Roof', attachmentId: 2, w: 10, h: 10 });
+  assert.equal(old.floor.id, 'f4', 'a building saved before the counter: after its floors');
+  assert.equal(old.building.lastFloorNo, 4);
 });
 
 test('toFraction converts a click to shares of the image and clamps drags outside it', () => {

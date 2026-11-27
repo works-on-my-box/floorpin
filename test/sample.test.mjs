@@ -8,7 +8,7 @@ import {
   withoutSample, issueUpdate, bulkKeys, bulkErrorText, stepToward, loadTotal, statefulIssues, orgRemoval, keptLine,
   otherRequests, mergeRows, sampleSummary, sampleKey, NO_SIMPLE_TYPE, pendingOrgs, keptNotAdminLine, loadCounts,
 } from '../src/sample.js';
-import { readPin, PIN_KEY, normalizeBuilding } from '../src/logic.js';
+import { readPin, PIN_KEY, normalizeBuilding, withFloor } from '../src/logic.js';
 
 const data = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'sample', 'marrowby-house.json'), 'utf8'));
 
@@ -98,7 +98,7 @@ test('withoutSample keeps the user floor and restores the settings that were the
   assert.deepEqual(loaded.settingsBefore, { handover: '2025-03-01', warrantyMonths: 6 });
   const record = { floorIds: loaded.floorIds, settingsBefore: loaded.settingsBefore, plansIssueCreated: null };
   const { building, dropPlansIssue } = withoutSample(loaded.building, record);
-  assert.deepEqual(building, before);
+  assert.deepEqual(building, { ...before, lastFloorNo: 4 }, 'and the numbers of the sample floors stay given');
   assert.equal(dropPlansIssue, false);
 });
 
@@ -108,13 +108,41 @@ test('withoutSample drops the plans request the sample created, unless a user fl
   const record = { floorIds: loaded.floorIds, settingsBefore: loaded.settingsBefore, plansIssueCreated: 'FAC-300' };
   const gone = withoutSample(loaded.building, record);
   assert.equal(gone.dropPlansIssue, true);
-  assert.deepEqual(gone.building, { v: 1, plansIssue: null, floors: [] });
+  assert.deepEqual(gone.building, { v: 1, plansIssue: null, floors: [], lastFloorNo: 3 });
   // пользователь добавил этаж на ту же служебную заявку после примера — она остаётся
   const withUser = { ...loaded.building, floors: [...loaded.building.floors, { id: 'f4', name: 'Roof', order: 9, plan: { attachmentId: '1', w: 10, h: 10 }, labels: [] }] };
   const kept = withoutSample(withUser, record);
   assert.equal(kept.dropPlansIssue, false);
   assert.equal(kept.building.plansIssue, 'FAC-300');
   assert.deepEqual(kept.building.floors.map((f) => f.name), ['Roof']);
+});
+
+test('the sample loaded and removed: a new floor does not get the number of a sample floor', () => {
+  const fresh = normalizeBuilding(null);
+  const loaded = withSample(fresh, data, { attachments: ATT, orgIds: ORG_IDS, now: NOW });
+  assert.deepEqual(loaded.floorIds, { L2: 'f1', L3: 'f2', L4: 'f3' });
+  assert.equal(loaded.building.lastFloorNo, 3);
+  const record = { floorIds: loaded.floorIds, settingsBefore: loaded.settingsBefore, plansIssueCreated: null };
+  const removed = withoutSample(loaded.building, record).building;
+  assert.deepEqual(removed.floors, []);
+  const own = withFloor(removed, { name: 'Level 5', attachmentId: 1, w: 10, h: 10 });
+  assert.equal(own.floor.id, 'f4', 'a request still pinned to f2 does not turn up on the new floor');
+  // the sample again: its floors come after every number given before
+  assert.deepEqual(withSample(own.building, data, { attachments: ATT, orgIds: ORG_IDS, now: NOW }).floorIds, { L2: 'f5', L3: 'f6', L4: 'f7' });
+  // a user floor first, then the sample: the next floor after the removal is not f2
+  const userFirst = withSample(userBuilding(), data, { attachments: ATT, orgIds: ORG_IDS, now: NOW });
+  const back = withoutSample(userFirst.building, { floorIds: userFirst.floorIds, settingsBefore: userFirst.settingsBefore }).building;
+  assert.deepEqual(back.floors.map((f) => f.id), ['f1']);
+  assert.equal(withFloor(back, { name: 'Roof', attachmentId: 2, w: 10, h: 10 }).floor.id, 'f5');
+});
+
+test('a sample loaded before the counter: the removal counts the given numbers from the floors it had', () => {
+  const loaded = withSample(userBuilding(), data, { attachments: ATT, orgIds: ORG_IDS, now: NOW });
+  const { lastFloorNo, ...saved } = loaded.building; // stored by a version without the counter
+  assert.equal(lastFloorNo, 4);
+  const back = withoutSample(saved, { floorIds: loaded.floorIds, settingsBefore: loaded.settingsBefore }).building;
+  assert.equal(back.lastFloorNo, 4);
+  assert.equal(withFloor(back, { name: 'Roof', attachmentId: 2, w: 10, h: 10 }).floor.id, 'f5');
 });
 
 test('issueUpdate: request type, tenant organization, pin property with the room name', () => {

@@ -1,7 +1,7 @@
 // Пример «Marrowby House»: чистые функции загрузки и уборки — без сети и платформы.
 // Данные примера — sample/marrowby-house.json (три этажа, десять организаций, 30 заявок с булавками).
 // Сервер (src/sample-run.js) делает вызовы Jira по этим планам и складывает результат в запись sample:<projectId>.
-import { PIN_KEY, nextFloorId, cleanFloorName } from './logic.js';
+import { PIN_KEY, nextFloorId, floorNo, cleanFloorName } from './logic.js';
 
 export const sampleKey = (projectId) => `sample:${projectId}`;
 export const lockKey = (projectId) => `samplejob:${projectId}`;
@@ -77,9 +77,11 @@ const SETTINGS = ['handover', 'warrantyMonths', 'trades'];
 export function withSample(building, data, { attachments, orgIds, now }) {
   const floors = [...(building.floors || [])];
   let order = floors.reduce((m, f) => Math.max(m, (f.order ?? 0) + 1), 0);
+  let last = building.lastFloorNo;
   const floorIds = {};
   for (const df of [...data.floors].sort((a, b) => a.order - b.order)) {
-    const id = nextFloorId(floors);
+    const id = nextFloorId(floors, last);
+    last = floorNo(id);
     floorIds[df.id] = id;
     floors.push({
       id,
@@ -97,6 +99,7 @@ export function withSample(building, data, { attachments, orgIds, now }) {
     building: {
       ...building,
       floors,
+      lastFloorNo: last,
       handover: handoverDate(now, s.handoverMonthsAgo),
       warrantyMonths: s.warrantyMonths,
       trades: s.trades.map((t) => ({ kind: t.kind, orgId: t.org ? String(orgIds[t.org]) : null })),
@@ -107,11 +110,14 @@ export function withSample(building, data, { attachments, orgIds, now }) {
 }
 
 // Здание без примера: его этажи убраны, настройки — как были до него; служебная заявка, которую завёл пример,
-// уходит вместе с ним, если этажей пользователя на ней нет.
+// уходит вместе с ним, если этажей пользователя на ней нет. Счётчик номеров этажей помнит и этажи примера (у здания,
+// где пример загружен до счётчика, он считается здесь от этажей до уборки).
 export function withoutSample(building, record) {
   const own = new Set(Object.values(record.floorIds || {}));
   const floors = (building.floors || []).filter((f) => !own.has(f.id));
-  const next = { ...building, floors };
+  const given = Number.isInteger(building.lastFloorNo) ? building.lastFloorNo : 0;
+  const last = (building.floors || []).reduce((m, f) => Math.max(m, floorNo(f.id)), given);
+  const next = { ...building, floors, lastFloorNo: last };
   for (const k of SETTINGS) delete next[k];
   Object.assign(next, record.settingsBefore || {});
   const dropPlansIssue = !!record.plansIssueCreated && floors.length === 0 && building.plansIssue === record.plansIssueCreated;
