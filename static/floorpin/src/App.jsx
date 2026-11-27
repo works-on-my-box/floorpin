@@ -72,6 +72,7 @@ export default function App({ ctx }) {
   const [viewBusy, setViewBusy] = useState(null);
   const closedAsked = useRef(false);
   const cardRef = useRef(null);
+  const shownFloor = useRef(null);
   const today = useMemo(localDate, []);
   // Quiet re-read of the requests (the tab is shown again): what the page is doing now, the calls of the person
   // still waiting for an answer, and a counter of changes to the rows made here since a re-read began.
@@ -79,6 +80,14 @@ export default function App({ ctx }) {
   const waiting = useRef(0);
   const rowsTouched = useRef(0);
   const rereading = useRef(false);
+
+  // Another floor shown (the floor list, "Add floor", a suggestion on another floor, the sample loaded) closes the card
+  // of a pin: it belongs to the floor it was opened on. Reading the requests again keeps it open.
+  const showFloor = useCallback((id) => {
+    if (id !== shownFloor.current) setCardKey(null);
+    shownFloor.current = id;
+    setFloorId(id);
+  }, []);
 
   const loadIssues = useCallback(async () => {
     rowsTouched.current += 1;
@@ -196,13 +205,13 @@ export default function App({ ctx }) {
       sample.track(r.job);
       const floors = r.building.floors;
       const memo = remembered.get(floorMemo);
-      setFloorId((floors.find((f) => f.id === memo) || floors[0] || {}).id || null);
+      showFloor((floors.find((f) => f.id === memo) || floors[0] || {}).id || null);
       setPhase('ready');
     } catch (e) {
       setLoadError(e.message);
       setPhase('error');
     }
-  }, [floorMemo, loadIssues, loadFirms, loadSuggest, loadViewing]);
+  }, [floorMemo, loadIssues, loadFirms, loadSuggest, loadViewing, showFloor]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -417,7 +426,7 @@ export default function App({ ctx }) {
   }
 
   function chooseFloor(id) {
-    setFloorId(id);
+    showFloor(id);
     setPlacing(null);
     remembered.set(floorMemo, id);
   }
