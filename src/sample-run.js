@@ -414,7 +414,8 @@ async function removeSample(projectId, job, deadline) {
       if (dropPlansIssue) await call(app(), route`/rest/api/3/issue/${rec.plansIssueCreated}`, { method: 'DELETE' }).catch(ignore404);
       rec.floorsRemoved = true;
       const tx = env.kvs.transact().set(sampleKey(projectId), rec);
-      const empty = !building.floors.length && !building.plansIssue && !['handover', 'warrantyMonths', 'trades'].some((k) => k in building);
+      // the record stays while it holds the floor numbers given: a request pinned to a sample floor does not turn up on a new floor
+      const empty = !building.floors.length && !building.plansIssue && !building.lastFloorNo && !['handover', 'warrantyMonths', 'trades'].some((k) => k in building);
       (empty ? tx.delete(buildingKey(projectId)) : tx.set(buildingKey(projectId), building));
       await tx.execute();
     });

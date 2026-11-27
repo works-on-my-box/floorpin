@@ -435,7 +435,7 @@ test('the step of the person who pressed stays within one call and continues in 
   assert.equal(world.s.orgs.size, 2);
 });
 
-test('remove on a fresh project: the plans request and the building record the sample made go too', async () => {
+test('remove on a fresh project: the plans request the sample made goes too; the building keeps only the floor numbers given', async () => {
   env.kvs.m.delete(buildingKey(P));
   world.s.issues.delete('FAC-278');
   world.s.attachments.clear();
@@ -447,5 +447,7 @@ test('remove on a fresh project: the plans request and the building record the s
   await startJob(P, 'remove');
   await drain();
   await finishRemoval(P);
-  assert.deepEqual(snapshot(), before);
+  const after = snapshot();
+  assert.deepEqual({ ...after, building: null }, { ...before, building: null });
+  assert.deepEqual(after.building, { v: 1, plansIssue: null, floors: [], lastFloorNo: 3 });
 });
