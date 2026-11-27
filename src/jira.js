@@ -4,9 +4,10 @@ import api, { route } from '@forge/api';
 import { PIN_KEY, FORM_PIN_KEY, PLANS_SUMMARY, PAGE_SIZE, openIssuesJql } from './logic.js';
 import { KIND_KEY, JOB_KEY, HINT_KEY, CLOSED_MAX } from './hints.js';
 
-// Fields and properties of a request on the plan page: its pin, kind of work, job and suggestion, and the text for
-// trade words.
-const ROW_FIELDS = ['summary', 'status', 'description'];
+// Fields and properties of a request on the plan page: its pin, kind of work, job and suggestion, the text for
+// trade words, and whether Jira keeps it from some people (an issue security level or an issue restriction —
+// isRestricted in src/hints.js).
+const ROW_FIELDS = ['summary', 'status', 'description', 'security', 'issuerestriction'];
 const ROW_PROPS = [PIN_KEY, FORM_PIN_KEY, KIND_KEY, JOB_KEY, HINT_KEY];
 
 // Ошибка с кодом для интерфейса и коротким ответом Jira для отладки (журнал Forge опаздывает).

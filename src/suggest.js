@@ -33,10 +33,12 @@ export function readRecord(value) {
   return { v: 1, at: isObj(value) && typeof value.at === 'string' ? value.at : null, clusters, paused };
 }
 
-// Open requests with a pin on a floor of the building.
+// Open requests with a pin on a floor of the building. A restricted request (isRestricted in src/hints.js) is not one:
+// the check of the requests does not read it, so the page counts it neither in a place for the model nor as a request
+// without a kind of work.
 function openPinned(rows, building) {
   const geo = floorGeometry(building && building.floors);
-  return (rows || []).filter((r) => r && r.status && r.status.group !== 'done' && r.pin && geo.index.has(r.pin.floor));
+  return (rows || []).filter((r) => r && r.status && r.status.group !== 'done' && r.pin && geo.index.has(r.pin.floor) && !r.restricted);
 }
 
 // The places of three or more open pinned requests not at a firm, each with its state:

@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import {
   kindByWords, adfText, readKind, readJob, makeJob, effectiveKind, placeClusters, groupHints, floorList, joinAnd,
   firmFor, jobsList, warrantyUntil, warrantyNote, addMonths, formatDate, repeatsOf, repeatText, repeatFirm, jobComment,
-  withOrg, jobRequestError, jobIssueProblem, floorsLinked, floorGeometry, KINDS, TRADE_WORDS, SOURCE_LINE,
+  withOrg, jobRequestError, jobIssueProblem, floorsLinked, floorGeometry, KINDS, TRADE_WORDS, SOURCE_LINE, isRestricted,
+  toPlanRow,
 } from '../src/hints.js';
 import { PIN_KEY, FORM_PIN_KEY } from '../src/logic.js';
 
@@ -79,6 +80,23 @@ test('floorpin.kind and floorpin.job are read strictly', () => {
   assert.deepEqual(readJob(job), job);
   assert.deepEqual(readJob(makeJob({ orgId: '39', lead: 'MH-03', repeatOf: 'MH-02', at: 'now' })).repeatOf, 'MH-02');
   for (const bad of [null, { v: 1, orgId: 37, state: 'sent' }, { v: 1, orgId: '37', state: 'lost' }, { v: 1, orgId: 'x', state: 'sent' }]) assert.equal(readJob(bad), null);
+});
+
+test('a restricted request: an issue security level, or an issue restriction with a role in it; any other form is not', () => {
+  // as Jira answers on a company-managed service project with no levels (27 Nov): security null, no issuerestriction
+  assert.equal(isRestricted({ summary: 'x', security: null }), false);
+  assert.equal(isRestricted({ security: { id: '10000', name: 'Staff only' } }), true);
+  assert.equal(isRestricted({ issuerestriction: { issuerestrictions: {}, shouldDisplay: true } }), false);
+  assert.equal(isRestricted({ issuerestriction: { issuerestrictions: { projectrole: [{ id: '10002' }] } } }), true);
+  assert.equal(isRestricted({ issuerestriction: { issuerestrictions: { projectrole: [] }, shouldDisplay: false } }), false);
+  for (const odd of [undefined, null, {}, { summary: 'x' }, { security: 'Staff only' }, { security: [] }, { issuerestriction: null },
+    { issuerestriction: { issuerestrictions: null } }, { issuerestriction: { issuerestrictions: [{ id: '1' }] } }, { issuerestriction: 'x' }]) {
+    assert.equal(isRestricted(odd), false, JSON.stringify(odd));
+  }
+  const issue = (fields) => ({ key: 'MH-01', fields: { summary: 'Leak', status: { name: 'Open', statusCategory: { key: 'new' } }, ...fields }, properties: {} });
+  assert.equal(toPlanRow(issue({ security: null })).restricted, false);
+  assert.equal(toPlanRow(issue({})).restricted, false);
+  assert.equal(toPlanRow(issue({ security: { id: '10000' } })).restricted, true);
 });
 
 test('effectiveKind: the property first, then keywords, else none', () => {

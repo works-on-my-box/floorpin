@@ -18,9 +18,9 @@ function fakeJira() {
   const s = { issues: new Map(), members: { 57: ['acc-tech'], 56: [], 52: [] }, hidden: new Set(), unindexed: new Set(), log: [], jql: [], clock: 0 };
   const add = (key, {
     project = P, desk = '46', job = makeJob({ orgId: '57', lead: 'FPLAB-156', at: '2026-11-22T03:00:00.000Z' }),
-    orgs = job ? [job.orgId] : [], done = false, pin = null,
+    orgs = job ? [job.orgId] : [], done = false, pin = null, security = null, restriction = null,
   } = {}) => s.issues.set(key, {
-    key, id: String(60000 + Number(key.split('-')[1])), project, desk, orgs: orgs.map(String), summary: `Request ${key}`,
+    key, id: String(60000 + Number(key.split('-')[1])), project, desk, orgs: orgs.map(String), summary: `Request ${key}`, security, restriction,
     status: done ? { name: 'Done', statusCategory: { key: 'done' } } : { name: 'To Do', statusCategory: { key: 'new' } },
     props: { ...(job ? { [JOB_KEY]: job } : {}), ...(pin ? { [PIN_KEY]: pin } : {}) }, comments: [],
   });
@@ -34,7 +34,11 @@ function fakeJira() {
       const keys = body.issueIdsOrKeys.map(byIdOrKey).filter((k) => k && (who === 'app' || !s.hidden.has(k)));
       const issues = keys.map((k) => {
         const it = s.issues.get(k);
-        const all = { project: { id: it.project }, status: it.status, summary: it.summary, description: null, [ORG_FIELD]: it.orgs.map((id) => ({ id, name: `Org ${id}` })) };
+        // as on a company-managed project: security always comes (null without a level), issuerestriction only when set
+        const all = {
+          project: { id: it.project }, status: it.status, summary: it.summary, description: null, security: it.security,
+          [ORG_FIELD]: it.orgs.map((id) => ({ id, name: `Org ${id}` })), ...(it.restriction ? { issuerestriction: it.restriction } : {}),
+        };
         const fields = Object.fromEntries(body.fields.filter((f) => f in all).map((f) => [f, all[f]]));
         const properties = Object.fromEntries(body.properties.filter((pk) => pk in it.props).map((pk) => [pk, it.props[pk]]));
         return { id: it.id, key: k, fields, properties };
@@ -358,6 +362,20 @@ test('the portal: a sample request the search does not see yet is shown; a key g
   // found both ways — each request once
   j.s.unindexed.clear();
   assert.deepEqual(shown(await portal(ME, rec)), ['FPLAB-156', 'FPLAB-157', 'FPLAB-158']);
+});
+
+test('the portal: a request at the firm with an issue security level or an issue restriction is not shown', async () => {
+  j.s.members[57].push(ME);
+  j.add('FPLAB-160', { security: { id: '10000', name: 'Staff only' } });
+  j.add('FPLAB-161', { restriction: { issuerestrictions: { projectrole: [{ id: '10002' }] }, shouldDisplay: true } });
+  j.add('FPLAB-162', { restriction: { issuerestrictions: {}, shouldDisplay: true } });
+  // the fake site returns only the fields the bulk fetch names: security and issuerestriction are asked for
+  const r = await portal(ME, record(['FPLAB-160', 'FPLAB-161']));
+  assert.deepEqual(shown(r), ['FPLAB-156', 'FPLAB-157', 'FPLAB-158', 'FPLAB-162']);
+  assert.deepEqual(r.firms, [{ orgId: '57', name: 'Tessmere Air' }]);
+  // only restricted requests at the firm — no block
+  for (const k of ['FPLAB-156', 'FPLAB-157', 'FPLAB-158', 'FPLAB-162']) j.s.issues.get(k).security = { id: '10000' };
+  assert.deepEqual((await portal(ME, record(['FPLAB-160', 'FPLAB-161']))).firms, []);
 });
 
 test('the portal: the search is read page by page, at most 500 requests, read in chunks of 100', async () => {

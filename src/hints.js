@@ -161,6 +161,18 @@ export function effectiveKind(row) {
   return { kind: null, by: null };
 }
 
+// A request Jira keeps from some of the people who see its project: it has an issue security level (fields.security,
+// company-managed projects) or is restricted to some roles (fields.issuerestriction.issuerestrictions with a list
+// that is not empty, team-managed projects). No field, null, an empty restriction or a form not known — not
+// restricted. The check of the requests and the firm's block in the portal read requests as the app and leave such
+// a request out.
+export function isRestricted(fields) {
+  if (!isObj(fields)) return false;
+  if (isObj(fields.security)) return true;
+  const r = isObj(fields.issuerestriction) ? fields.issuerestriction.issuerestrictions : null;
+  return isObj(r) && Object.values(r).some((list) => Array.isArray(list) && list.length > 0);
+}
+
 // A request from Jira (search or bulk fetch with ROW_FIELDS / ROW_PROPS) as a row of the plan page.
 export function toPlanRow(issue) {
   const row = toIssueRow(issue);
@@ -168,7 +180,7 @@ export function toPlanRow(issue) {
   const f = (issue && issue.fields) || {};
   return {
     ...row, kind: readKind(props[KIND_KEY]), job: readJob(props[JOB_KEY]), hint: readHint(props[HINT_KEY]),
-    words: kindByWords(row.summary, adfText(f.description)),
+    words: kindByWords(row.summary, adfText(f.description)), restricted: isRestricted(f),
   };
 }
 

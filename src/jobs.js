@@ -262,7 +262,8 @@ export async function viewingState(record, accountId) {
 // keys of the sample record (the search misses requests of JSM on a fresh site for some minutes; the person's own
 // list of their organizations' requests missed a new organization for over ten minutes on 22 Nov). A request is
 // shown only while the project shares it with the firm: its job is at one of the person's firms, that same
-// organization is in its Organizations field, it is open, of this project and not the plans' request.
+// organization is in its Organizations field, it is open, of this project and not the plans' request; a restricted
+// request (isRestricted in src/hints.js) is not shown.
 // loadRecord — the sample record sample:<projectId> (or null), read only for a member.
 const fieldOrgs = (value) => (Array.isArray(value) ? value : [])
   .map((o) => (o && typeof o === 'object' ? o.id : o)).filter((id) => id != null).map(String);
@@ -292,7 +293,7 @@ export async function firmPortal(projectId, portalId, accountId, building, loadR
         && f.project && String(f.project.id) === String(projectId) && i.key !== building.plansIssue;
     })
     .map(toPlanRow)
-    .filter((r) => r.status.group !== 'done')
+    .filter((r) => r.status.group !== 'done' && !r.restricted)
     .map(({ key, summary, status, pin, job }) => ({
       key, summary, status,
       pin: pin && building.floors.some((f) => f.id === pin.floor) ? { floor: pin.floor, x: pin.x, y: pin.y } : null,

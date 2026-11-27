@@ -30,8 +30,17 @@ const RETRY_WITHIN_MS = 60000;
 
 export const NOTE = (i, n) => `Reading the requests: ${i} of ${n}`;
 
-// The open requests of the project as rows of the plan page, with the plain text of their description; the sample's
-// requests are read by key too (the search of a fresh site does not see them for the first minutes).
+// The rows of the check from the requests read (found by the search, read by key): rows of the plan page with the
+// plain text of their description, without the plans' request. A restricted request (isRestricted in src/hints.js)
+// is left out as soon as it is read: the model does not read it, and no suggestion or kind of work is written on it.
+export function checkRows(found, byKey, plansIssue) {
+  const rows = (list) => list.map((i) => ({ ...toPlanRow(i), description: adfText(i.fields && i.fields.description, TEXT_MAX) }))
+    .filter((r) => !r.restricted);
+  return mergeRows(rows(found), rows(byKey).filter((r) => r.status.group !== 'done')).filter((r) => r.key !== plansIssue);
+}
+
+// The open requests of the project as rows of the plan page (checkRows); the sample's requests are read by key too
+// (the search of a fresh site does not see them for the first minutes).
 async function readRows(projectId, building) {
   const app = api.asApp();
   const found = [];
@@ -45,8 +54,7 @@ async function readRows(projectId, building) {
   const record = await kvs.get(sampleKey(projectId));
   const keys = ((record && record.issues) || []).filter(Boolean);
   const byKey = keys.length ? await issuesByKeys(keys, app) : [];
-  const rows = (list) => list.map((i) => ({ ...toPlanRow(i), description: adfText(i.fields && i.fields.description, TEXT_MAX) }));
-  return mergeRows(rows(found), rows(byKey).filter((r) => r.status.group !== 'done')).filter((r) => r.key !== building.plansIssue);
+  return checkRows(found, byKey, building.plansIssue);
 }
 
 // The kinds of work in floorpin.kind of some requests, read again just before they are written.

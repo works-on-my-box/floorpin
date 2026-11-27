@@ -4,7 +4,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { env, runCheck, checkLines } from '../src/analysis.js';
+import { env, runCheck, checkLines, checkRows } from '../src/analysis.js';
 import { makeSpend } from '../src/spend.js';
 import { PRICES, callCost } from '../src/limits.js';
 import { readReply } from '../src/model.js';
@@ -251,6 +251,36 @@ test('a new request near G1 after the check: the suggestion stays with a line an
   record = env.kvs.m.get(suggestKey(P));
   assert.equal(placeStates(rows(), building, record)[0].state, 'current');
   assert.equal(pageSuggestions(rows(), building, orgNames, record)[0].stale, null);
+});
+
+test('a restricted request near G1 after the check: no place for the model and no request without a kind, so nothing to check; the rules still group it', async () => {
+  await runCheck(P, { site: SITE });
+  const near = sampleRequest(data.issues.find((i) => i.id === 'MH-11'));
+  issues.set('MH-31', { ...near, key: 'MH-31', summary: 'Water under the sink', description: 'There is water under the kitchen sink again.', pin: { ...near.pin, x: near.pin.x + 0.01 }, restricted: true });
+  const record = env.kvs.m.get(suggestKey(P));
+  const plan = checkPlan(rows(), building, record);
+  assert.ok(!plan.kinds.some((r) => r.key === 'MH-31'), 'not a request without a kind');
+  assert.ok(!plan.places.some((p) => p.keys.includes('MH-31')), 'in no place for the model');
+  assert.deepEqual(plan.places.map((p) => p.state), ['current', 'current']);
+  assert.equal(needsCheck(rows(), building, record), false, 'the page does not offer the check');
+  assert.ok(groupHints(rows(), building, orgNames).find((g) => g.anchor === 'MH-01').keys.includes('MH-31'), 'the rules see what the person sees');
+  // the same request without a restriction: the page offers the check again
+  issues.get('MH-31').restricted = false;
+  assert.equal(needsCheck(rows(), building, record), true);
+});
+
+test('the rows of the check: a restricted request is left out as soon as it is read, by the search and by key; the plans\' request and finished ones too', () => {
+  const open = { name: 'To Do', statusCategory: { key: 'new' } };
+  const issue = (key, fields = {}) => ({ key, fields: { summary: `Request ${key}`, status: open, description: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: `Text of ${key}` }] }] }, security: null, ...fields }, properties: {} });
+  const found = [issue('FP-4'), issue('FP-3', { security: { id: '10000', name: 'Staff only' } }), issue('FP-9')];
+  const byKey = [
+    issue('FP-3', { security: { id: '10000' } }), issue('FP-7'), issue('FP-6', { issuerestriction: { issuerestrictions: { projectrole: [{ id: '10002' }] } } }),
+    issue('FP-5', { status: { name: 'Done', statusCategory: { key: 'done' } } }),
+  ];
+  const rows = checkRows(found, byKey, 'FP-9');
+  assert.deepEqual(rows.map((r) => r.key), ['FP-7', 'FP-4']);
+  assert.deepEqual(rows.map((r) => [r.description, r.restricted]), [['Text of FP-7', false], ['Text of FP-4', false]]);
+  assert.deepEqual(checkRows([], [], null), []);
 });
 
 test('a request of G1 closed after the check: it leaves the group the page shows, and the line says so', async () => {
