@@ -390,7 +390,12 @@ export function groupHints(rows, building, orgNames) {
   return hints.sort((a, b) => keyNumber(a.anchor) - keyNumber(b.anchor));
 }
 
-// Requests already at a firm, one line per job (requests sent together share a lead request).
+// The request a link to a job goes to: its lead request when it is among the requests of the job, otherwise the first
+// of them by key (the lead request did not go to the firm, or is closed). keys — sorted.
+export const jobPage = (lead, keys) => (keys.includes(lead) ? lead : keys[0]);
+
+// Requests already at a firm, one line per job (requests sent together share a lead request); page — where a link to
+// the job goes (jobPage).
 export function jobsList(rows, orgNames) {
   const jobs = new Map();
   for (const r of rows || []) {
@@ -403,7 +408,7 @@ export function jobsList(rows, orgNames) {
   return [...jobs.values()].map((j) => {
     const name = (orgNames && orgNames[j.orgId]) || `organization ${j.orgId}`;
     const keys = sortKeys(j.keys);
-    return { ...j, keys, firm: name, text: `Job sent to ${name} · ${keys.length} ${requestsWord(keys.length)}` };
+    return { ...j, keys, page: jobPage(j.lead, keys), firm: name, text: `Job sent to ${name} · ${keys.length} ${requestsWord(keys.length)}` };
   }).sort((a, b) => keyNumber(a.lead) - keyNumber(b.lead));
 }
 

@@ -3,7 +3,7 @@
 // the last 90 days and the texts of the comments. Pure functions shared by the server and the page: no network, no
 // platform calls.
 // Nobody's account is kept: who pressed comes from the call and is never written.
-import { sortKeys, keyNumber, floorList, floorGeometry, jobComment } from './hints.js';
+import { sortKeys, keyNumber, floorList, floorGeometry, jobComment, jobPage } from './hints.js';
 
 export const NOTE_MAX = 200; // characters of the reason of a return
 export const RETURNS_DAYS = 90;
@@ -162,6 +162,7 @@ export function firmJobs(rows, orgId, floors, day = utcDay) {
     return {
       lead,
       keys,
+      page: jobPage(lead, keys),
       floors: floorIds,
       line,
       progress,
@@ -186,9 +187,13 @@ export function requestJobRows(rows, key) {
   return list.length > 1 ? list : null;
 }
 
-// Where "View as <firm> in the portal" and "Open the portal" go for a job of the plan page: the portal page of the
-// job's lead request, where the request block shows the whole job.
-export const jobPagePath = (portalPath, job) => (job && job.lead ? `${portalPath}/${job.lead}` : portalPath);
+// Where "View as <firm> in the portal" and "Open the portal" go for a job of the plan page: the portal page of a
+// request of the job (job.page: the lead request when it is in the job, see jobPage in src/hints.js; without it — the
+// lead request), where the request block shows the whole job.
+export const jobPagePath = (portalPath, job) => {
+  const page = job && (job.page || job.lead);
+  return page ? `${portalPath}/${page}` : portalPath;
+};
 
 // Is this person (accountId from the call) among the users of an organization (pages of the JSM answer)?
 export const isMember = (users, accountId) => !!accountId && (users || []).some((u) => u && u.accountId === accountId);

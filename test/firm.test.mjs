@@ -261,6 +261,27 @@ test('"View as" and "Open the portal" open the portal page of the lead request o
   assert.equal(jobPagePath('/servicedesk/customer/portal/46', null), '/servicedesk/customer/portal/46');
 });
 
+test('a job whose lead request is not among its requests (it did not go to the firm, or is closed): the link goes to the first request of the job; the job stays one', () => {
+  const g2 = makeJob({ orgId: '57', lead: 'FPLAB-187', at: T0 });
+  // FPLAB-187 was not sent (Jira refused it), its two neighbours went with it as the lead
+  const rows = ['FPLAB-189', 'FPLAB-188'].map((k) => row(k, g2));
+  const [job] = jobsList(rows, { 57: 'Tessmere Air' });
+  assert.deepEqual([job.lead, job.keys, job.page], ['FPLAB-187', ['FPLAB-188', 'FPLAB-189'], 'FPLAB-188']);
+  assert.equal(jobPagePath('/servicedesk/customer/portal/46', job), '/servicedesk/customer/portal/46/FPLAB-188');
+  // the lead request is closed: the plan page no longer lists it, the link goes to an open one
+  const closed = { ...row('FPLAB-187', g2), status: { name: 'Done', group: 'done' } };
+  const [open] = jobsList([closed, ...rows], { 57: 'Tessmere Air' });
+  assert.deepEqual([open.keys, open.page], [['FPLAB-188', 'FPLAB-189'], 'FPLAB-188']);
+  // an ordinary job: the lead request
+  const [plain] = jobsList(['FPLAB-188', 'FPLAB-187'].map((k) => row(k, g2)), { 57: 'Tessmere Air' });
+  assert.equal(plain.page, 'FPLAB-187');
+  assert.equal(jobPagePath('/servicedesk/customer/portal/46', plain), '/servicedesk/customer/portal/46/FPLAB-187');
+  // the firm's view in the portal: the same job, the same page
+  const [firm] = firmJobs(rows.map((r) => ({ ...r, pin: pin('f4') })), '57', floors);
+  assert.deepEqual([firm.lead, firm.keys, firm.page], ['FPLAB-187', ['FPLAB-188', 'FPLAB-189'], 'FPLAB-188']);
+  assert.equal(firmJobs(['FPLAB-187', 'FPLAB-188'].map((k) => row(k, g2, { pin: pin('f4') })), '57', floors)[0].page, 'FPLAB-187');
+});
+
 test('isMember: the account of the call among the users of the organization', () => {
   const users = [{ accountId: 'a1' }, null, { accountId: 'b2' }];
   assert.equal(isMember(users, 'b2'), true);
