@@ -301,14 +301,24 @@ export function tradesInputError(rows, orgNames) {
   return null;
 }
 
+// Who may save the window: a project administrator (perms of the person: {browse, admin}) of a service project
+// (service). The refusal {error: {code, message}}, or null. It is checked before the organizations are read as the
+// app (setTrades in src/index.js).
+export function tradesRefusal({ perms, service }) {
+  const refuse = (code, message) => ({ error: { code, message } });
+  if (!perms || !perms.browse) return refuse('no-access', 'You do not have access to this project.');
+  if (!perms.admin) return refuse('no-admin', FIRMS_NOT_ADMIN);
+  if (!service) return refuse('not-service', FIRMS_NOT_SERVICE);
+  return null;
+}
+
 // Saving the window. perms — of the person ({browse, admin}), service — a service project, sample — the record of
 // the sample (any state) or nothing. Answer: {error: {code, message}}, or the building with the new trade table:
 // only the kinds that have a firm, in the order of KINDS.
 export function tradesChange({ perms, service, sample, building, orgNames, rows }) {
   const refuse = (code, message) => ({ error: { code, message } });
-  if (!perms || !perms.browse) return refuse('no-access', 'You do not have access to this project.');
-  if (!perms.admin) return refuse('no-admin', FIRMS_NOT_ADMIN);
-  if (!service) return refuse('not-service', FIRMS_NOT_SERVICE);
+  const denied = tradesRefusal({ perms, service });
+  if (denied) return denied;
   if (sample) return refuse('sample-loaded', FIRMS_SAMPLE);
   const problem = tradesInputError(rows, orgNames);
   if (problem) return refuse('bad-input', problem);

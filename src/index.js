@@ -14,7 +14,7 @@ import {
   planBytes, portalProjectForUser, portalRequestScope, issuePinState, putPinAsApp, isServiceProject, issuesByKeys,
   closedIssues, putKind, deskOrgNames,
 } from './jira';
-import { toPlanRow, KINDS, makeKind, readJob, JOB_KEY, tradesChange } from './hints';
+import { toPlanRow, KINDS, makeKind, readJob, JOB_KEY, tradesChange, tradesRefusal } from './hints';
 import { sendJob, markDone, teamStep, setViewing, viewingState, isMemberOf, firmPortal } from './jobs';
 import { sampleKey, sampleSummary, mergeRows, ALREADY_LOADED, REMOVAL_UNFINISHED, loadGate } from './sample';
 import { startJob, currentJob, runJob, finishRemoval } from './sample-run';
@@ -185,14 +185,14 @@ define('listFirms', async (req) => {
 // "Firms": the trade table of the building — the organization of this service project each kind of work goes to.
 // The rules are those of the sample: a project administrator of a service project; while the sample is loaded (its
 // record is there, in any state) the sample's table is used and this refuses (tradesChange in src/hints.js).
-// Organizations — as linked to the service project at the moment of saving. The page takes the building and the
-// organizations from the answer.
+// Organizations — as linked to the service project at the moment of saving, read as the app only after the person's
+// permissions are checked (tradesRefusal). The page takes the building and the organizations from the answer.
 define('setTrades', async (req) => {
   const projectId = projectOf(req);
-  const [perms, service, record, building, desk] = await Promise.all([
-    myProjectPermissions(projectId), isServiceProject(projectId), kvs.get(sampleKey(projectId)), loadBuilding(projectId),
-    deskOrgNames(projectId),
-  ]);
+  const [perms, service] = await Promise.all([myProjectPermissions(projectId), isServiceProject(projectId)]);
+  const denied = tradesRefusal({ perms, service });
+  if (denied) throw new AppError(denied.error.code, denied.error.message);
+  const [record, building, desk] = await Promise.all([kvs.get(sampleKey(projectId)), loadBuilding(projectId), deskOrgNames(projectId)]);
   const r = tradesChange({ perms, service, sample: record, building, orgNames: desk.names, rows: req.payload && req.payload.trades });
   if (r.error) throw new AppError(r.error.code, r.error.message);
   await kvs.set(buildingKey(projectId), r.building);

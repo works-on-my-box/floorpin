@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   tradesChange, tradesInputError, groupHints, jobRequestError, firmFor, KINDS, FIRMS_NOT_ADMIN, FIRMS_SAMPLE,
-  FIRMS_NOT_SERVICE,
+  FIRMS_NOT_SERVICE, tradesRefusal,
 } from '../src/hints.js';
 import { withSample, withoutSample } from '../src/sample.js';
 import { withFloor } from '../src/logic.js';
@@ -47,6 +47,18 @@ test('someone who is not a project administrator is refused, as are someone with
   assert.deepEqual(save({ service: false }), { error: { code: 'not-service', message: FIRMS_NOT_SERVICE } });
   // the refusal comes before the rows are read: a bad table gets the same answer
   assert.equal(save({ perms: AGENT, rows: 'nonsense' }).error.code, 'no-admin');
+});
+
+test('who may save is decided from the person\'s permissions and the project alone, before the organizations are read', () => {
+  assert.equal(tradesRefusal({ perms: ADMIN, service: true }), null);
+  assert.deepEqual(tradesRefusal({ perms: AGENT, service: true }), { error: { code: 'no-admin', message: FIRMS_NOT_ADMIN } });
+  assert.equal(tradesRefusal({ perms: { browse: false, admin: true }, service: true }).error.code, 'no-access');
+  assert.equal(tradesRefusal({ perms: null, service: true }).error.code, 'no-access');
+  assert.deepEqual(tradesRefusal({ perms: ADMIN, service: false }), { error: { code: 'not-service', message: FIRMS_NOT_SERVICE } });
+  // the same refusals as saving gives with everything read
+  for (const over of [{ perms: AGENT }, { perms: null }, { service: false }]) {
+    assert.deepEqual(tradesRefusal({ perms: ADMIN, service: true, ...over }), save(over));
+  }
 });
 
 test('while the sample is loaded — its record in any state — the firms are not changed', () => {
