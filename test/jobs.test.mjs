@@ -44,7 +44,8 @@ function fakeJira() {
     }
     assert.equal(who, 'app', `${method} ${p} is made as the app`);
     if ((m = /^\/rest\/api\/3\/issue\/([A-Z]+-\d+)\/comment$/.exec(p)) && method === 'GET') {
-      return res(200, { comments: s.issues.get(m[1]).comments.map((c) => ({ body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: c.body }] }] } })) });
+      // as Jira reads wiki markup: an escaped character is shown as itself
+      return res(200, { comments: s.issues.get(m[1]).comments.map((c) => ({ body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: c.body.replace(/\\(.)/g, '$1') }] }] } })) });
     }
     if ((m = /^\/rest\/servicedeskapi\/request\/([A-Z]+-\d+)\/comment$/.exec(p)) && method === 'POST') {
       if (s.failComment === m[1]) return res(500, { errorMessage: 'boom' });
@@ -133,6 +134,23 @@ test('after a failure half way, the next call finishes without a second comment'
   assert.equal(it.comments.length, 1);
   assert.deepEqual(it.orgs, ['32', '36']);
   assert.equal(it.props[JOB_KEY].orgId, '36');
+});
+
+test('a firm name with wiki markup goes into the internal comment escaped, and a retry after a failure finds it and adds no second comment', async () => {
+  const names = { ...ORGS, 36: 'Kell*bright* [Electrical|https://example.com]' };
+  const realApp = j.app;
+  let failed = false;
+  env.app = () => ({
+    async requestJira(route, opts) {
+      if (!failed && route.value_.endsWith('/properties/floorpin.job')) { failed = true; return { ok: false, status: 500, text: async () => 'x' }; }
+      return realApp.requestJira(route, opts);
+    },
+  });
+  assert.equal((await sendJob(P, { issueKeys: ['FPLAB-51'], orgId: '36' }, building, names)).results[0].ok, false);
+  env.app = () => realApp;
+  assert.equal((await sendJob(P, { issueKeys: ['FPLAB-51'], orgId: '36' }, building, names)).results[0].ok, true);
+  assert.deepEqual(j.s.issues.get('FPLAB-51').comments.map((c) => [c.body, c.public]),
+    [['Floorpin: sent to Kell\\*bright\\* \\[Electrical\\|https://example.com\\].', false]]);
 });
 
 test('each request is checked: hidden, other project, done, no pin, the plans request — reported, the rest goes', async () => {

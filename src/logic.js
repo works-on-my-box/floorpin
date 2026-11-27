@@ -66,6 +66,16 @@ export function floorInputError(building, { name, w, h, mime, bytes }) {
   return null;
 }
 
+// The first bytes of the image of a new floor: those of a PNG, a JPEG or a WebP file — any of the three, not
+// necessarily the type given: a small file goes as it is with the type of its name, and a JPEG named .png is shown
+// all the same. bytes — Buffer or Uint8Array.
+export function isPlanImage(bytes) {
+  const b = bytes || [];
+  const at = (i, list) => b.length >= i + list.length && list.every((v, k) => b[i + k] === v);
+  return at(0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) || at(0, [0xff, 0xd8, 0xff])
+    || (at(0, [0x52, 0x49, 0x46, 0x46]) && at(8, [0x57, 0x45, 0x42, 0x50]));
+}
+
 export function withFloor(building, { name, attachmentId, w, h }) {
   const floors = building.floors || [];
   const floor = {

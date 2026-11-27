@@ -6,7 +6,7 @@ import Resolver from '@forge/resolver';
 import { NeedsAuthenticationError } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import {
-  buildingKey, normalizeBuilding, floorInputError, withFloor, makePin, readPin, ISSUE_KEY_RE,
+  buildingKey, normalizeBuilding, floorInputError, isPlanImage, withFloor, makePin, readPin, ISSUE_KEY_RE,
   pinOf, placeName, migrationStep, portalFloors, recentKey, recentKeys, withRecent,
 } from './logic';
 import {
@@ -107,6 +107,7 @@ define('addFloor', async (req) => {
   let building = await loadBuilding(projectId);
   const problem = floorInputError(building, { name, w, h, mime, bytes: bytes.length });
   if (problem) throw new AppError('bad-input', problem);
+  if (!isPlanImage(bytes)) throw new AppError('bad-input', 'Use a PNG, JPG or WebP image.');
 
   const file = { fileName: typeof fileName === 'string' && fileName ? fileName : 'floor-plan', mime, bytes };
   let attachmentId;

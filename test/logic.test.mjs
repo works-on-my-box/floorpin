@@ -4,8 +4,9 @@ import {
   buildingKey, normalizeBuilding, emptyBuilding, nextFloorId, floorNo, cleanFloorName, floorInputError, withFloor,
   toFraction, makePin, readPin, statusGroup, toIssueRow, openIssuesJql, splitByPin, filterPins, countByStatus,
   replacePin, isDrag, grabOffset, dragTo, fitWithin, canSendOriginal, encodingLadder, UPLOAD_BUDGET, ISSUE_KEY_RE, PIN_KEY,
-  recentKey, recentKeys, withRecent, RECENT_MAX, RECENT_MS,
+  recentKey, recentKeys, withRecent, RECENT_MAX, RECENT_MS, isPlanImage,
 } from '../src/logic.js';
+import { readFileSync } from 'node:fs';
 
 const row = (key, group, pin) => ({ key, summary: key, status: { name: group, group }, pin });
 
@@ -57,6 +58,21 @@ test('floor input is checked before upload', () => {
   assert.match(floorInputError(b, { ...ok, w: 2001 }), /size/);
   assert.match(floorInputError(b, { ...ok, bytes: UPLOAD_BUDGET + 1 }), /too large/);
   assert.match(floorInputError(b, { ...ok, bytes: 0 }), /empty/);
+});
+
+test('the image of a new floor must start as a PNG, a JPEG or a WebP file; any of the three, whatever type it was given', () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46]);
+  const webp = Buffer.from('RIFF\x24\x00\x00\x00WEBPVP8 ', 'latin1');
+  for (const ok of [png, jpeg, webp, new Uint8Array(png)]) assert.equal(isPlanImage(ok), true);
+  for (const f of ['level-2.png', 'level-3.png', 'level-4.png']) assert.equal(isPlanImage(readFileSync(new URL(`../sample/${f}`, import.meta.url))), true, f);
+  const bad = [
+    Buffer.from('GIF89a\x01\x00', 'latin1'), Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>'), Buffer.from('<html><script>x</script>'),
+    Buffer.from('RIFF\x24\x00\x00\x00WAVEfmt ', 'latin1'), Buffer.from('RIFF', 'latin1'), png.subarray(0, 7), jpeg.subarray(0, 2), Buffer.alloc(0),
+  ];
+  for (const b of bad) assert.equal(isPlanImage(b), false, b.toString('latin1'));
+  assert.equal(isPlanImage(null), false);
+  assert.equal(isPlanImage(undefined), false);
 });
 
 test('withFloor appends a floor with the next id and order and an empty label list', () => {

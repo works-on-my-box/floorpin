@@ -75,11 +75,17 @@ test('adfText: plain text of a description, blocks apart, at most 600 characters
 test('floorpin.kind and floorpin.job are read strictly', () => {
   assert.deepEqual(readKind({ v: 1, kind: 'hvac', by: 'user', at: '2026-11-20T12:00:00Z' }), { v: 1, kind: 'hvac', by: 'user', at: '2026-11-20T12:00:00Z' });
   for (const bad of [null, {}, { v: 1, kind: 'roofing', by: 'user' }, { v: 2, kind: 'hvac', by: 'user' }, { v: 1, kind: 'hvac', by: 'someone' }]) assert.equal(readKind(bad), null);
-  const job = makeJob({ orgId: 37, lead: 'MH-01', at: 'now' });
-  assert.deepEqual(job, { v: 1, orgId: '37', state: 'sent', returns: 0, at: 'now', lead: 'MH-01' });
+  const job = makeJob({ orgId: 37, lead: 'FPLAB-44', at: 'now' });
+  assert.deepEqual(job, { v: 1, orgId: '37', state: 'sent', returns: 0, at: 'now', lead: 'FPLAB-44' });
   assert.deepEqual(readJob(job), job);
-  assert.deepEqual(readJob(makeJob({ orgId: '39', lead: 'MH-03', repeatOf: 'MH-02', at: 'now' })).repeatOf, 'MH-02');
+  assert.deepEqual(readJob(makeJob({ orgId: '39', lead: 'FPLAB-46', repeatOf: 'FPLAB-45', at: 'now' })).repeatOf, 'FPLAB-45');
   for (const bad of [null, { v: 1, orgId: 37, state: 'sent' }, { v: 1, orgId: '37', state: 'lost' }, { v: 1, orgId: 'x', state: 'sent' }]) assert.equal(readJob(bad), null);
+  // the lead request and the earlier one of a repeat are taken only as request keys (the lead goes into a portal path)
+  for (const odd of ['../../../secure/admin', 'FPLAB-44/../x', 'https://example.com', 'fplab-44', 'FPLAB-01', 'FPLAB-', ' FPLAB-44', 7]) {
+    const read = readJob({ ...job, lead: odd, repeatOf: odd });
+    assert.equal('lead' in read || 'repeatOf' in read, false, String(odd));
+    assert.equal(read.orgId, '37');
+  }
 });
 
 test('a restricted request: an issue security level, or an issue restriction with a role in it; any other form is not', () => {

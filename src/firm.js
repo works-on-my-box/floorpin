@@ -3,7 +3,7 @@
 // the last 90 days and the texts of the comments. Pure functions shared by the server and the page: no network, no
 // platform calls.
 // Nobody's account is kept: who pressed comes from the call and is never written.
-import { sortKeys, keyNumber, floorList, floorGeometry } from './hints.js';
+import { sortKeys, keyNumber, floorList, floorGeometry, jobComment } from './hints.js';
 
 export const NOTE_MAX = 200; // characters of the reason of a return
 export const RETURNS_DAYS = 90;
@@ -59,7 +59,7 @@ export function stateSince(job) {
 }
 
 // ——— Comments ———
-// The plain text of each comment; wikiDone and wikiReturn give what is posted. The service desk API reads a comment as wiki
+// The plain text of each comment; wikiDone, wikiReturn and wikiJob give what is posted. The service desk API reads a comment as wiki
 // markup (22 Nov: "*x*" became bold, "[a|url]" a link, "{noformat}" a panel), so a firm's name and the reason of a
 // return go in escaped: each markup character after a backslash (shown as itself). A backslash cannot be escaped
 // ("\\" is a line break) — it goes in as "/".
@@ -71,6 +71,8 @@ export const returnComment = (firm, note) => (note ? `Returned to ${firm}: ${not
 // What is posted for a comment made of fixed words and data (firm, reason): the data escaped.
 export const wikiDone = (firm) => doneComment(wikiText(firm));
 export const wikiReturn = (firm, note) => returnComment(wikiText(firm), note ? wikiText(note) : note);
+// The internal comment of a request sent to a firm (jobComment in src/hints.js) as posted: the firm's name escaped.
+export const wikiJob = (key, keys, firm, lead, repeatOf) => jobComment(key, keys, wikiText(firm), lead, repeatOf);
 export const notMemberText = (firm) => `Only ${firm} can mark this done.`;
 
 // ——— Progress of a job ———

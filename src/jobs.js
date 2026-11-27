@@ -13,6 +13,7 @@ import {
 import { serviceFieldIds } from './sample.js';
 import {
   jobStep, stateSince, cleanNote, doneComment, CONFIRM_COMMENT, returnComment, notMemberText, isMember, wikiDone, wikiReturn,
+  wikiJob,
 } from './firm.js';
 
 const KEY_RE = /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/;
@@ -56,10 +57,11 @@ async function sendOne(key, issue, ctx) {
   const existing = readJob((issue.properties || {})[JOB_KEY]);
   if (existing) return { key, ok: true, already: true, job: existing };
   try {
-    // 1. internal comment, once
+    // 1. internal comment, once: looked for as it reads in the request, posted with the firm's name escaped (wikiJob)
     const text = jobComment(key, ctx.keys, ctx.firm.name, ctx.lead, ctx.repeatOf);
     if (!(await hasComment(key, text))) {
-      await call(env.app(), route`/rest/servicedeskapi/request/${key}/comment`, { method: 'POST', json: { body: text, public: false } });
+      const body = wikiJob(key, ctx.keys, ctx.firm.name, ctx.lead, ctx.repeatOf);
+      await call(env.app(), route`/rest/servicedeskapi/request/${key}/comment`, { method: 'POST', json: { body, public: false } });
     }
     // 2. the firm's organization next to the ones already there
     const cur = await call(env.app(), route`/rest/api/3/issue/${key}?fields=${ctx.field}`);

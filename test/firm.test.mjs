@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   jobStep, cleanNote, stateSince, doneComment, CONFIRM_COMMENT, returnComment, notMemberText, jobProgress, progressLine,
   withProgress, firmReturns, returnsLine, firmJobs, isMember, NOTE_MAX, wikiText, wikiDone, wikiReturn, requestJobRows,
-  jobPagePath,
+  jobPagePath, wikiJob,
 } from '../src/firm.js';
 import { readJob, makeJob, jobsList } from '../src/hints.js';
 
@@ -75,6 +75,11 @@ test('wiki markup in a firm name or a reason is posted escaped; a backslash goes
   assert.equal(wikiReturn('A*B Air', 'too *hot*'), 'Returned to A\\*B Air: too \\*hot\\*');
   assert.equal(wikiReturn('Tessmere Air', null), 'Returned to Tessmere Air.');
   assert.equal(wikiDone('A_B'), 'A\\_B marked this done. The building team will check it.');
+  // the internal comment of a request sent to a firm: only the firm's name is escaped
+  assert.equal(wikiJob('FPLAB-51', ['FPLAB-51'], 'A*B [Air|https://example.com]'), 'Floorpin: sent to A\\*B \\[Air\\|https://example.com\\].');
+  assert.equal(wikiJob('FPLAB-54', ['FPLAB-44', 'FPLAB-54'], 'A_B', 'FPLAB-44'), 'Floorpin: one job for A\\_B together with FPLAB-44. Lead request: FPLAB-44.');
+  assert.equal(wikiJob('FPLAB-44', ['FPLAB-44'], 'Tarnfield Plumbing & Heating', 'FPLAB-44', 'FPLAB-45'),
+    'Floorpin: sent to Tarnfield Plumbing & Heating. Possible repeat of FPLAB-45 (done).');
 });
 
 test('comment texts', () => {

@@ -137,8 +137,9 @@ export function readJob(value) {
     returns: Number.isInteger(value.returns) && value.returns >= 0 ? value.returns : 0,
     at: typeof value.at === 'string' ? value.at : null,
   };
-  if (typeof value.lead === 'string' && value.lead) job.lead = value.lead;
-  if (typeof value.repeatOf === 'string' && value.repeatOf) job.repeatOf = value.repeatOf;
+  // the lead request and the earlier one of a repeat are request keys (the lead goes into the path of a portal page)
+  if (typeof value.lead === 'string' && KEY_RE.test(value.lead)) job.lead = value.lead;
+  if (typeof value.repeatOf === 'string' && KEY_RE.test(value.repeatOf)) job.repeatOf = value.repeatOf;
   // the firm's side (src/firm.js): when it was marked done, confirmed, returned, and the reason of the last return
   for (const k of ['doneAt', 'confirmedAt', 'returnedAt']) if (typeof value[k] === 'string' && value[k]) job[k] = value[k];
   if (typeof value.returnNote === 'string' && value.returnNote) job.returnNote = value.returnNote.slice(0, 200);
