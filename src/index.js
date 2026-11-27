@@ -1,5 +1,6 @@
 // Функции страницы «Floor plan». Проект берётся из контекста модуля, а не из запроса; права проверяются здесь же
-// (смотреть — BROWSE_PROJECTS, менять — EDIT_ISSUES), заявки читаются от имени пользователя.
+// (смотреть — BROWSE_PROJECTS, менять — EDIT_ISSUES и то право, которое Jira спросила бы за то же действие руками:
+// CREATE_ISSUES, CREATE_ATTACHMENTS, ADD_COMMENTS), заявки читаются от имени пользователя.
 // Ошибки возвращаются ответом {error, message, detail}, а не исключением: интерфейс их показывает, журнал Forge опаздывает.
 import Resolver from '@forge/resolver';
 import { NeedsAuthenticationError } from '@forge/api';
@@ -9,9 +10,9 @@ import {
   pinOf, placeName, migrationStep, portalFloors, recentKey, recentKeys, withRecent,
 } from './logic';
 import {
-  AppError, myProjectPermissions, searchOpenIssues, issueInProject, putPin, createPlansIssue, attachPlan, planBytes,
-  portalProjectForUser, requestForUser, issuePinState, putPinAsApp, isServiceProject, issuesByKeys, closedIssues, putKind,
-  deskOrgNames,
+  AppError, myProjectPermissions, accessError, searchOpenIssues, issueInProject, putPin, createPlansIssue, attachPlan,
+  planBytes, portalProjectForUser, portalRequestScope, issuePinState, putPinAsApp, isServiceProject, issuesByKeys,
+  closedIssues, putKind, deskOrgNames,
 } from './jira';
 import { toPlanRow, KINDS, makeKind, readJob, JOB_KEY, tradesChange } from './hints';
 import { sendJob, markDone, teamStep, setViewing, viewingState, isMemberOf, firmPortal } from './jobs';
@@ -51,10 +52,12 @@ async function loadBuilding(projectId) {
   return normalizeBuilding(await kvs.get(buildingKey(projectId)));
 }
 
-async function requireAccess(projectId, needEdit) {
+// also — what the action needs besides editing requests, as Jira asks for the same thing done by hand ('attach',
+// 'comment'; accessError in src/jira.js).
+async function requireAccess(projectId, needEdit, also = []) {
   const perms = await myProjectPermissions(projectId);
-  if (!perms.browse) throw new AppError('no-access', 'You do not have access to this project.');
-  if (needEdit && !perms.edit) throw new AppError('no-edit', 'You need permission to edit requests in this project.');
+  const problem = accessError(perms, [...(needEdit ? ['edit'] : []), ...also]);
+  if (problem) throw problem;
   return perms;
 }
 
@@ -95,9 +98,10 @@ define('getBuilding', async (req) => {
 });
 
 // Новый этаж: картинка (base64, уже уменьшенная в браузере) — вложением служебной заявки, запись этажа — в здание.
+// The person needs to add attachments, and to create requests when the plans' request is created now.
 define('addFloor', async (req) => {
   const projectId = projectOf(req);
-  await requireAccess(projectId, true);
+  const perms = await requireAccess(projectId, true, ['attach']);
   const { name, fileName, mime, w, h, data } = req.payload || {};
   const bytes = Buffer.from(typeof data === 'string' ? data : '', 'base64');
   let building = await loadBuilding(projectId);
@@ -115,6 +119,8 @@ define('addFloor', async (req) => {
     }
   }
   if (!attachmentId) {
+    const problem = accessError(perms, ['create']);
+    if (problem) throw problem;
     building = { ...building, plansIssue: await createPlansIssue(projectId) };
     attachmentId = await attachPlan(building.plansIssue, file);
   }
@@ -211,7 +217,7 @@ define('setKind', async (req) => {
 // One job per cause: send requests (at most 10) to a firm of the trade table.
 define('sendJob', async (req) => {
   const projectId = projectOf(req);
-  await requireAccess(projectId, true);
+  await requireAccess(projectId, true, ['comment']);
   const [building, firms] = await Promise.all([loadBuilding(projectId), deskOrgNames(projectId)]);
   return sendJob(projectId, req.payload, building, firms.names);
 });
@@ -220,7 +226,7 @@ define('sendJob', async (req) => {
 for (const [name, action] of [['confirmJob', 'confirm'], ['returnJob', 'return']]) {
   define(name, async (req) => {
     const projectId = projectOf(req);
-    await requireAccess(projectId, true);
+    await requireAccess(projectId, true, ['comment']);
     const firms = await deskOrgNames(projectId);
     return teamStep(projectId, action, req.payload, firms.names);
   });
@@ -344,9 +350,7 @@ async function portalScope(req) {
   if (ctx.moduleKey === PORTAL_REQUEST) {
     const key = ext.request && ext.request.key;
     if (typeof key !== 'string' || !ISSUE_KEY_RE.test(key)) throw new AppError('bad-context', 'Open this from a request.');
-    const [seen, state] = await Promise.all([requestForUser(key), issuePinState(key)]);
-    if (portalId && portalId !== seen.serviceDeskId) throw new AppError('no-access', 'This request is not available.');
-    return { projectId: state.projectId, properties: state.properties, portalId: seen.serviceDeskId, key };
+    return { ...(await portalRequestScope(key, portalId)), key };
   }
   if (ctx.moduleKey === PORTAL_CREATE || ctx.moduleKey === PORTAL_JOBS) {
     if (!/^[1-9][0-9]*$/.test(portalId)) throw new AppError('bad-context', 'Open this from a portal.');

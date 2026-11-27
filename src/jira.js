@@ -35,12 +35,32 @@ export async function call(who, path, opts = {}) {
     `Jira answered ${res.status}.`, { status: res.status, body: text });
 }
 
-// Права пользователя в проекте: смотреть, править заявки, администрировать проект (пример здания).
-export async function myProjectPermissions(projectId) {
-  const j = await call(api.asUser(),
-    route`/rest/api/3/mypermissions?projectId=${projectId}&permissions=BROWSE_PROJECTS,EDIT_ISSUES,ADMINISTER_PROJECTS`);
+// Права пользователя в проекте: смотреть, править заявки, администрировать проект (пример здания), and the ones Jira
+// asks for the same thing done by hand where the app does it for the person: create a request and add an attachment
+// ("Add floor"), add a comment ("Send", "Confirm", "Return"). Every key is known on any Jira site: an unknown one
+// makes Jira refuse the whole query.
+export async function myProjectPermissions(projectId, who = api.asUser()) {
+  const j = await call(who,
+    route`/rest/api/3/mypermissions?projectId=${projectId}&permissions=BROWSE_PROJECTS,EDIT_ISSUES,ADMINISTER_PROJECTS,CREATE_ISSUES,CREATE_ATTACHMENTS,ADD_COMMENTS`);
   const has = (p) => !!(j && j.permissions && j.permissions[p] && j.permissions[p].havePermission);
-  return { browse: has('BROWSE_PROJECTS'), edit: has('EDIT_ISSUES'), admin: has('ADMINISTER_PROJECTS') };
+  return {
+    browse: has('BROWSE_PROJECTS'), edit: has('EDIT_ISSUES'), admin: has('ADMINISTER_PROJECTS'),
+    create: has('CREATE_ISSUES'), attach: has('CREATE_ATTACHMENTS'), comment: has('ADD_COMMENTS'),
+  };
+}
+
+// The refusal for a person without what an action of the plan page needs (need: 'edit', 'create', 'attach',
+// 'comment' — of myProjectPermissions), or null. Seeing the project comes first.
+const NEEDS = {
+  edit: ['no-edit', 'You need permission to edit requests in this project.'],
+  create: ['no-create', 'You need permission to create requests in this project.'],
+  attach: ['no-attach', 'You need permission to add attachments in this project.'],
+  comment: ['no-comment', 'You need permission to add comments in this project.'],
+};
+export function accessError(perms, need = []) {
+  if (!perms || !perms.browse) return new AppError('no-access', 'You do not have access to this project.');
+  const missing = need.find((p) => !perms[p]);
+  return missing ? new AppError(...NEEDS[missing]) : null;
 }
 
 // Проект Jira Service Management? (кнопка примера есть только там)
@@ -229,9 +249,9 @@ export async function portalProjectForUser(serviceDeskId) {
 }
 
 // Заявка портала, если пользователь её видит: номер сервис-деска — из ответа Jira.
-export async function requestForUser(issueKey) {
+export async function requestForUser(issueKey, who = api.asUser()) {
   try {
-    const r = await call(api.asUser(), route`/rest/servicedeskapi/request/${issueKey}`);
+    const r = await call(who, route`/rest/servicedeskapi/request/${issueKey}`);
     if (!r || !r.serviceDeskId) throw new AppError('no-access', 'This request is not available.');
     return { serviceDeskId: String(r.serviceDeskId) };
   } catch (e) {
@@ -241,13 +261,22 @@ export async function requestForUser(issueKey) {
 }
 
 // Проект и свойства-булавки заявки — от имени приложения (and its job at a firm, for the portal block).
-export async function issuePinState(issueKey) {
+export async function issuePinState(issueKey, who = api.asApp()) {
   const props = [PIN_KEY, FORM_PIN_KEY, JOB_KEY].join(',');
-  const j = await call(api.asApp(), route`/rest/api/3/issue/${issueKey}?fields=project&properties=${props}`);
+  const j = await call(who, route`/rest/api/3/issue/${issueKey}?fields=project&properties=${props}`);
   return {
     projectId: String(j && j.fields && j.fields.project && j.fields.project.id || ''),
     properties: (j && j.properties) || {},
   };
+}
+
+// The request block of the portal: first the request as the person sees it, in the portal it is open in (portalId,
+// when the context has one), and only then its project and properties as the app.
+export async function portalRequestScope(issueKey, portalId, user = api.asUser(), app = api.asApp()) {
+  const seen = await requestForUser(issueKey, user);
+  if (portalId && portalId !== seen.serviceDeskId) throw new AppError('no-access', 'This request is not available.');
+  const state = await issuePinState(issueKey, app);
+  return { projectId: state.projectId, properties: state.properties, portalId: seen.serviceDeskId };
 }
 
 export async function putPinAsApp(issueKey, pin) {

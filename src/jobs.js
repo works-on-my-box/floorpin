@@ -174,12 +174,15 @@ async function visibleDesk(key) {
 
 // "Mark done" and "Mark job done" from the portal. desk: {serviceDeskId, names} of the project of the portal.
 // Every request must be one the person sees in this portal, of this project, at a firm; the person must be a member
-// of that firm's organization — checked on every call.
+// of that firm's organization — checked on every call. The requests are first read as the person; only those they
+// see in this portal are then read as the app.
 export async function markDone(projectId, payload, accountId, desk) {
   const keys = sortKeys((payload && payload.issueKeys) || []);
   const problem = keysError(payload && payload.issueKeys);
   if (problem) throw new AppError('bad-input', problem);
-  const [issues, seen] = await Promise.all([requestsAsApp(keys), Promise.all(keys.map(visibleDesk))]);
+  const seen = await Promise.all(keys.map(visibleDesk));
+  const visible = keys.filter((_, i) => seen[i] === String(desk.serviceDeskId));
+  const issues = visible.length ? await requestsAsApp(visible) : new Map();
   const member = new Map();
   const memberOf = (orgId) => {
     if (!member.has(orgId)) member.set(orgId, isMemberOf(orgId, accountId));

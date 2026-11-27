@@ -15,7 +15,7 @@ const ME = 'acc-judge';
 const ORG_FIELD = 'customfield_10002';
 
 function fakeJira() {
-  const s = { issues: new Map(), members: { 57: ['acc-tech'], 56: [], 52: [] }, hidden: new Set(), unindexed: new Set(), log: [], jql: [], clock: 0 };
+  const s = { issues: new Map(), members: { 57: ['acc-tech'], 56: [], 52: [] }, hidden: new Set(), unindexed: new Set(), log: [], jql: [], clock: 0, appFetched: [] };
   const add = (key, {
     project = P, desk = '46', job = makeJob({ orgId: '57', lead: 'FPLAB-156', at: '2026-11-22T03:00:00.000Z' }),
     orgs = job ? [job.orgId] : [], done = false, pin = null, security = null, restriction = null,
@@ -31,6 +31,7 @@ function fakeJira() {
     let m;
     if (method === 'POST' && p === '/rest/api/3/issue/bulkfetch') {
       assert.ok(body.issueIdsOrKeys.length <= 100, 'bulk fetch takes at most 100');
+      if (who === 'app') s.appFetched.push(...body.issueIdsOrKeys);
       const keys = body.issueIdsOrKeys.map(byIdOrKey).filter((k) => k && (who === 'app' || !s.hidden.has(k)));
       const issues = keys.map((k) => {
         const it = s.issues.get(k);
@@ -235,6 +236,24 @@ test('each request is checked: another portal, hidden, another project, not at a
   j.add('FAC-6', { project: '10006', job: { ...makeJob({ orgId: '57', lead: 'FAC-6', at: '2026-11-22T03:00:00.000Z' }), state: 'done' } });
   assert.match((await teamStep(P, 'confirm', { issueKeys: ['FAC-6'] }, DESK.names)).results[0].error, /not a request of this project you can see/);
   assert.equal(j.s.issues.get('FAC-6').props[JOB_KEY].state, 'done');
+});
+
+test('Mark done: every request is first read as the person; only those they see in this portal are read as the app', async () => {
+  j.add('FPLAB-170', { desk: '47' });
+  j.add('FPLAB-171');
+  j.s.hidden.add('FPLAB-171');
+  const r = await markDone(P, { issueKeys: ['FPLAB-170', 'FPLAB-171', 'FPLAB-156'] }, 'acc-tech', DESK);
+  assert.deepEqual(r.results.map((x) => [x.key, x.ok]), [['FPLAB-156', true], ['FPLAB-170', false], ['FPLAB-171', false]]);
+  assert.deepEqual(j.s.appFetched, ['FPLAB-156']);
+  const firstApp = j.s.log.findIndex((l) => l.startsWith('app '));
+  const lastUser = j.s.log.map((l) => l.startsWith('user ')).lastIndexOf(true);
+  assert.ok(lastUser < firstApp, 'no call as the app before the person\'s view of every request');
+  // nothing the person sees here: nothing is read as the app at all
+  j.s.log.length = 0;
+  j.s.appFetched.length = 0;
+  const none = await markDone(P, { issueKeys: ['FPLAB-170', 'FPLAB-171'] }, 'acc-tech', DESK);
+  assert.ok(none.results.every((x) => /not a request of this portal you can see/.test(x.error)));
+  assert.deepEqual(j.s.log, ['user GET /rest/servicedeskapi/request/FPLAB-170', 'user GET /rest/servicedeskapi/request/FPLAB-171']);
 });
 
 test('after a failure half way the next call finishes without a second comment', async () => {
