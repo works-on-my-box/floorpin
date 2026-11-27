@@ -1,7 +1,8 @@
 // Suggestions next to the plan: groups around one spot (by rules, with the model's suggestion when there is one),
 // places the model has not read yet, jobs already at a firm (how far the firm is, Confirm and Return, the firm's
 // returns, "View as <firm> in the portal" for a sample firm), the check button, the card of a selected pin (kind of
-// work, suggested firm, warranty, possible repeat, the firm's side) and the kind-of-work list.
+// work, suggested firm, warranty, possible repeat, the firm's side) and the kind-of-work list. Where no firm is set for
+// a kind of work, someone who may choose the firms gets "Choose a firm" (the "Firms" window, Firms.jsx).
 // Request texts, the model's words and the reasons of returns are data: they are rendered as text only.
 import { useState } from 'react';
 import {
@@ -53,13 +54,18 @@ function Confirm({ text, busy, onSend, onCancel }) {
   );
 }
 
+// Where no firm is set for a kind of work: opens the "Firms" window (only for someone who may choose the firms).
+const ChooseFirm = ({ onClick }) => (
+  <button type="button" className="fp-btn fp-btn--small fp-choose-firm" onClick={onClick}>Choose a firm</button>
+);
+
 const Failures = ({ list }) => (list && list.length ? (
   <ul className="fp-hint-errors" role="alert">{list.map((f) => <li key={f.key}>{f.error}</li>)}</ul>
 ) : null);
 
 // One group: title, the model's cause, the line, basis (with the model's quote of each request), the requests of the
 // same place left out, the source, what changed since the model's suggestion, and one button.
-function GroupHint({ hint, selected, firmsReady, canEdit, canAsk, busy, onSelect, onSend, onAgain, sending, failures }) {
+function GroupHint({ hint, selected, firmsReady, canEdit, canAsk, busy, onSelect, onSend, onAgain, sending, failures, onChooseFirm }) {
   const [asking, setAsking] = useState(false);
   const n = hint.keys.length;
   const line = firmsReady ? hint.line : hint.by === 'model' ? null : 'They may share one cause.';
@@ -90,6 +96,7 @@ function GroupHint({ hint, selected, firmsReady, canEdit, canAsk, busy, onSelect
         </div>
       )}
       {firmsReady && !hint.firm && <p className="fp-hint-nofirm">{hint.noFirm}</p>}
+      {firmsReady && !hint.firm && onChooseFirm && <ChooseFirm onClick={onChooseFirm} />}
       {firmsReady && hint.firm && canEdit && (asking ? (
         <Confirm
           text={`Send ${plural(n, 'request', 'requests')} as one job to ${hint.firm.name}?`} busy={sending}
@@ -195,7 +202,7 @@ function ViewAs({ firm, busy, onView, onOpen }) {
   );
 }
 
-export function HintsPanel({ hints, jobs, selected, firmsReady, canEdit, check, onSelect, onSend, sending, failures, firmSide }) {
+export function HintsPanel({ hints, jobs, selected, firmsReady, canEdit, check, onSelect, onSend, sending, failures, firmSide, onChooseFirm }) {
   const checkShown = !!(check.paused || (check.needed && check.canEdit) || (!check.needed && check.at));
   if (!hints.length && !jobs.length && !checkShown) return null;
   return (
@@ -211,7 +218,7 @@ export function HintsPanel({ hints, jobs, selected, firmsReady, canEdit, check, 
                 <GroupHint
                   key={h.id} hint={h} selected={selected === h.id} firmsReady={firmsReady} canEdit={canEdit}
                   canAsk={!check.paused} busy={check.busy} onAgain={check.onCheck}
-                  onSelect={onSelect} onSend={onSend} sending={sending === h.id} failures={failures[h.id]}
+                  onSelect={onSelect} onSend={onSend} sending={sending === h.id} failures={failures[h.id]} onChooseFirm={onChooseFirm}
                 />
               )))}
             </ul>
@@ -252,7 +259,7 @@ export function HintsPanel({ hints, jobs, selected, firmsReady, canEdit, check, 
 }
 
 // The card of the selected pin.
-export function PinCard({ row, floorName, building, orgs, repeat, today, canEdit, onKind, onSend, onOpen, onClose, sending, failures, firmSide }) {
+export function PinCard({ row, floorName, building, orgs, repeat, today, canEdit, onKind, onSend, onOpen, onClose, sending, failures, firmSide, onChooseFirm }) {
   const [asking, setAsking] = useState(false);
   const eff = effectiveKind(row);
   const firmsReady = orgs !== null;
@@ -292,6 +299,7 @@ export function PinCard({ row, floorName, building, orgs, repeat, today, canEdit
       ) : eff.kind && firmsReady ? (
         <>
           <p className="fp-card-firm">{firmLine(eff.kind, firm)}</p>
+          {!firm && onChooseFirm && <ChooseFirm onClick={onChooseFirm} />}
           {firm && canEdit && (asking ? (
             <Confirm
               text={`Send ${row.key} to ${firm.name}?`} busy={sending}

@@ -1,4 +1,5 @@
-// Страница «Floor plan» проекта: выбор этажа, план с булавками, фильтры, список «Without a pin», новый этаж.
+// Страница «Floor plan» проекта: выбор этажа, план с булавками, фильтры, список «Without a pin», новый этаж,
+// окно «Firms» (таблица «вид работ — фирма» своего здания).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { call, flag, openIssue, openPage, planUrl } from './api.js';
 import PlanView from './PlanView.jsx';
@@ -6,6 +7,7 @@ import AddFloorForm from './AddFloorForm.jsx';
 import { EmptyPlanArt, PinGlyph, PlusIcon } from './icons.jsx';
 import { useSample, SampleStatus, SampleOffer, PageMenu, RemoveSampleDialog } from './Sample.jsx';
 import { HintsPanel, PinCard, KindSelect, KindLegend, JOB_STATE_TEXT } from './Hints.jsx';
+import { FirmsDialog } from './Firms.jsx';
 import { splitByPin, filterPins, countByStatus, replacePin, makePin, STATUS_LABELS } from '../../../src/logic.js';
 import {
   KINDS, KIND_LABELS, KIND_LETTERS, effectiveKind, jobsList, repeatsOf, warrantyNote,
@@ -46,6 +48,8 @@ export default function App({ ctx }) {
   const [building, setBuilding] = useState(null);
   const [canEdit, setCanEdit] = useState(false);
   const [canSample, setCanSample] = useState(false);
+  const [canFirms, setCanFirms] = useState(false); // may choose the firms of the building ("Firms" window)
+  const [firmsOpen, setFirmsOpen] = useState(false);
   const [sampleInfo, setSampleInfo] = useState(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [rows, setRows] = useState([]);
@@ -201,6 +205,7 @@ export default function App({ ctx }) {
       setBuilding(r.building);
       setCanEdit(!!r.canEdit);
       setCanSample(!!r.canSample);
+      setCanFirms(!!r.canFirms);
       setSampleInfo(r.sample);
       sample.track(r.job);
       const floors = r.building.floors;
@@ -456,6 +461,15 @@ export default function App({ ctx }) {
       .finally(() => { waiting.current -= 1; });
   }
 
+  // "Firms" saved: the building and the organizations come from the answer, so the suggestions name the firm at once.
+  function firmsSaved(next, names) {
+    setBuilding(next);
+    setOrgs(names);
+    setFirmsOpen(false);
+    flag('success', 'Firms saved');
+  }
+  const chooseFirm = canFirms ? () => setFirmsOpen(true) : null;
+
   function floorAdded(next, added) {
     setBuilding(next);
     setAdding(false);
@@ -549,7 +563,7 @@ export default function App({ ctx }) {
           {canEdit && (
             <button type="button" className="fp-btn" onClick={() => setAdding(true)}><PlusIcon />Add floor</button>
           )}
-          {canSample && <PageMenu loaded={sampleLoaded} sample={sample} onRemove={() => setConfirmRemove(true)} />}
+          {canSample && <PageMenu loaded={sampleLoaded} sample={sample} onRemove={() => setConfirmRemove(true)} onFirms={chooseFirm} />}
         </div>
       </div>
 
@@ -600,12 +614,14 @@ export default function App({ ctx }) {
                 building={building} orgs={orgs} repeat={repeats[cardRow.key] || null} today={today} canEdit={canEdit}
                 onKind={setKind} onSend={sendJob} onOpen={openIssue} onClose={() => setCardKey(null)}
                 sending={sending === `card:${cardRow.key}`} failures={failures[`card:${cardRow.key}`]} firmSide={firmSide}
+                onChooseFirm={chooseFirm}
               />
             </div>
           )}
           <HintsPanel
             hints={hints} jobs={jobs} selected={selected} firmsReady={orgs !== null} canEdit={canEdit} check={check}
             onSelect={selectHint} onSend={sendJob} sending={sending} failures={failures} firmSide={firmSide}
+            onChooseFirm={chooseFirm}
           />
           <h2 id="fp-unpinned-title" className="fp-side-title">
             Without a pin
@@ -649,6 +665,7 @@ export default function App({ ctx }) {
       </div>
 
       <AddFloorDialog open={adding} onClose={() => setAdding(false)} onAdded={floorAdded} />
+      <FirmsDialog open={firmsOpen} building={building} sampleLoaded={sampleLoaded} onClose={() => setFirmsOpen(false)} onSaved={firmsSaved} />
       {removeDialog}
     </div>
   );

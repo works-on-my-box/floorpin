@@ -13,7 +13,7 @@ import {
   portalProjectForUser, requestForUser, issuePinState, putPinAsApp, isServiceProject, issuesByKeys, closedIssues, putKind,
   deskOrgNames,
 } from './jira';
-import { toPlanRow, KINDS, makeKind, readJob, JOB_KEY } from './hints';
+import { toPlanRow, KINDS, makeKind, readJob, JOB_KEY, tradesChange } from './hints';
 import { sendJob, markDone, teamStep, setViewing, viewingState, isMemberOf, firmPortal } from './jobs';
 import { sampleKey, sampleSummary, mergeRows, ALREADY_LOADED, REMOVAL_UNFINISHED, loadGate } from './sample';
 import { startJob, currentJob, runJob, finishRemoval } from './sample-run';
@@ -88,6 +88,7 @@ define('getBuilding', async (req) => {
     building,
     canEdit: perms.edit,
     canSample: perms.admin && service,
+    canFirms: perms.admin && service,
     sample: sampleSummary(record),
     job: job && (job.state === 'queued' || job.state === 'running') ? job : null,
   };
@@ -172,6 +173,23 @@ define('listFirms', async (req) => {
   await requireAccess(projectId, false);
   const { names } = await deskOrgNames(projectId);
   return { orgs: names };
+});
+
+// "Firms": the trade table of the building — the organization of this service project each kind of work goes to.
+// The rules are those of the sample: a project administrator of a service project; while the sample is loaded (its
+// record is there, in any state) the sample's table is used and this refuses (tradesChange in src/hints.js).
+// Organizations — as linked to the service project at the moment of saving. The page takes the building and the
+// organizations from the answer.
+define('setTrades', async (req) => {
+  const projectId = projectOf(req);
+  const [perms, service, record, building, desk] = await Promise.all([
+    myProjectPermissions(projectId), isServiceProject(projectId), kvs.get(sampleKey(projectId)), loadBuilding(projectId),
+    deskOrgNames(projectId),
+  ]);
+  const r = tradesChange({ perms, service, sample: record, building, orgNames: desk.names, rows: req.payload && req.payload.trades });
+  if (r.error) throw new AppError(r.error.code, r.error.message);
+  await kvs.set(buildingKey(projectId), r.building);
+  return { building: r.building, orgs: desk.names };
 });
 
 // The kind of work of a request, set by the person (floorpin.kind, by: user).

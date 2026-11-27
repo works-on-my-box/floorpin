@@ -318,6 +318,17 @@ html[data-color-mode="dark"] .fp-plan img { filter: brightness(0.92); }
 .fp-menu-item:focus-visible { outline: 2px solid var(--ds-border-focused, #388BFF); outline-offset: -2px; }
 .fp-menu-item:disabled { color: var(--ds-text-disabled, #091E424F); cursor: not-allowed; }
 .fp-dialog-actions { margin-top: 24px; }
+
+/* The "Firms" window: a kind of work and its organization in each row */
+.fp-firms-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; align-items: center; }
+.fp-firms-row { display: contents; }
+.fp-firms-row .fp-select select { width: 100%; max-width: none; }
+.fp-firms-row .fp-select select:disabled {
+  cursor: not-allowed; color: var(--ds-text-disabled, #091E424F); background: var(--ds-background-disabled, #091E4208);
+  border-color: var(--ds-border-disabled, #091E420F);
+}
+.fp-firms-note { padding: 8px 12px; border-radius: var(--fp-radius); background: var(--ds-background-information, #E9F2FF); }
+.fp-choose-firm { margin-top: 8px; }
 @media (prefers-reduced-motion: reduce) { .fp-progress-bar { transition: none; } }
 
 /* Pins: the letter of the kind of work, a ring when the request is at a firm, the halo of a selected group,

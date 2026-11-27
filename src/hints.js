@@ -264,6 +264,46 @@ export const isTradeOrg = (orgId, building) => ((building && building.trades) ||
 
 export const firmLine = (kind, firm) => (firm ? `Suggested firm: ${firm.name}` : `No firm is set for ${kindText(kind)}`);
 
+// ——— The firms of a building (the "Firms" window) ———
+// For each kind of work a project administrator of a service project picks an organization of this service project,
+// or no firm. While the sample building is loaded (its record is there, in any state) the sample's table is used and
+// the window does not change it; removing the sample brings back the table chosen here.
+export const FIRMS_NOT_ADMIN = 'Only a project administrator can choose the firms.';
+export const FIRMS_NOT_SERVICE = 'Firms need a Jira Service Management project.';
+export const FIRMS_SAMPLE = 'The sample building sets the firms while it is loaded. Remove the sample to choose your own.';
+
+const ORG_ID_RE = /^[1-9][0-9]*$/;
+const noFirm = (orgId) => orgId === null || orgId === undefined || orgId === '';
+
+// The rows of the window: [{kind, orgId}], at most one for each kind of work; orgId — an organization of this
+// service project (orgNames: {id: name}, read when the window is saved) or empty for no firm.
+// null — fine, otherwise the text for the person.
+export function tradesInputError(rows, orgNames) {
+  if (!Array.isArray(rows) || !rows.every(isObj)) return 'The firms are not valid.';
+  if (rows.length > KINDS.length) return `Choose firms for at most ${KINDS.length} kinds of work.`;
+  if (!rows.every((r) => KINDS.includes(r.kind))) return 'Unknown kind of work.';
+  if (new Set(rows.map((r) => r.kind)).size !== rows.length) return 'A kind of work is listed twice.';
+  const linked = (id) => typeof id === 'string' && ORG_ID_RE.test(id) && !!orgNames && Object.prototype.hasOwnProperty.call(orgNames, id);
+  if (!rows.every((r) => noFirm(r.orgId) || linked(r.orgId))) return 'This organization is not linked to this service project.';
+  return null;
+}
+
+// Saving the window. perms — of the person ({browse, admin}), service — a service project, sample — the record of
+// the sample (any state) or nothing. Answer: {error: {code, message}}, or the building with the new trade table:
+// only the kinds that have a firm, in the order of KINDS.
+export function tradesChange({ perms, service, sample, building, orgNames, rows }) {
+  const refuse = (code, message) => ({ error: { code, message } });
+  if (!perms || !perms.browse) return refuse('no-access', 'You do not have access to this project.');
+  if (!perms.admin) return refuse('no-admin', FIRMS_NOT_ADMIN);
+  if (!service) return refuse('not-service', FIRMS_NOT_SERVICE);
+  if (sample) return refuse('sample-loaded', FIRMS_SAMPLE);
+  const problem = tradesInputError(rows, orgNames);
+  if (problem) return refuse('bad-input', problem);
+  const firmOf = new Map(rows.filter((r) => !noFirm(r.orgId)).map((r) => [r.kind, r.orgId]));
+  const trades = KINDS.filter((k) => firmOf.has(k)).map((kind) => ({ kind, orgId: firmOf.get(kind) }));
+  return { building: { ...building, trades } };
+}
+
 // ——— Groups ———
 // Open pinned requests not yet sent to a firm, grouped by place; inside a place, three or more of one kind are a
 // group. Each group comes with its basis: which requests, where, and the requests of the same place left out.

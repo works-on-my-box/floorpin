@@ -179,8 +179,8 @@ export function SampleOffer({ sample }) {
   );
 }
 
-// Меню страницы «⋯»: загрузить или убрать пример.
-export function PageMenu({ loaded, sample, onRemove }) {
+// Меню страницы «⋯»: загрузить или убрать пример; «Firms» — окно таблицы фирм (onFirms — у того, кто может их выбрать).
+export function PageMenu({ loaded, sample, onRemove, onFirms }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   useEffect(() => {
@@ -201,6 +201,7 @@ export function PageMenu({ loaded, sample, onRemove }) {
         <div className="fp-menu-list" role="menu">
           <button type="button" role="menuitem" className="fp-menu-item" disabled={sample.busy} onClick={() => pick(sample.load)}>Load sample building</button>
           {loaded && <button type="button" role="menuitem" className="fp-menu-item" disabled={sample.busy} onClick={() => pick(onRemove)}>Remove sample</button>}
+          {onFirms && <button type="button" role="menuitem" className="fp-menu-item" onClick={() => pick(onFirms)}>Firms</button>}
         </div>
       )}
     </div>
