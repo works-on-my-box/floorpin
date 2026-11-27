@@ -319,8 +319,11 @@ html[data-color-mode="dark"] .fp-plan img { filter: brightness(0.92); }
 .fp-menu-item:disabled { color: var(--ds-text-disabled, #091E424F); cursor: not-allowed; }
 .fp-dialog-actions { margin-top: 24px; }
 
-/* The "Firms" window: a kind of work and its organization in each row */
+/* The "Firms" window: a kind of work and its organization in each row; two kinds a row where there is room, so the
+   window and its Save fit a 650 px high browser window */
+.fp-dialog.fp-firms { width: min(680px, calc(100vw - 32px)); }
 .fp-firms-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; align-items: center; }
+@media (min-width: 600px) { .fp-firms-list { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); } }
 .fp-firms-row { display: contents; }
 .fp-firms-row .fp-select select { width: 100%; max-width: none; }
 .fp-firms-row .fp-select select:disabled {
