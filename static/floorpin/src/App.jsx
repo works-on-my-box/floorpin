@@ -274,6 +274,15 @@ export default function App({ ctx }) {
     if (cardKey && cardRef.current) cardRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [cardKey]);
 
+  // A job just sent: its row under "Jobs" is brought into view once it is drawn.
+  const [sentJob, setSentJob] = useState(null);
+  useEffect(() => {
+    if (!sentJob) return;
+    setSentJob(null);
+    const row = document.querySelector(`.fp-job[data-job="${CSS.escape(sentJob)}"]`);
+    if (row) row.closest('.fp-job-item').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [sentJob]);
+
   const hints = useMemo(() => (building ? pageSuggestions(rows, building, orgs || {}, suggest.record) : []), [rows, building, orgs, suggest.record]);
   const check = {
     canEdit,
@@ -411,6 +420,7 @@ export default function App({ ctx }) {
       }));
       if (ok.length) {
         setSelected(`job:${r.lead}:${firm.orgId}`);
+        setSentJob(`${r.lead}:${firm.orgId}`);
         flag('success', `Job sent to ${firm.name} · ${plural(ok.length, 'request', 'requests')}`);
       }
       if (bad.length) {
