@@ -13,7 +13,8 @@ Floorpin needs a service project in Jira Service Management Cloud; more under [W
 ## How it differs from the install link
 
 - It is a separate app from Floorpin installed with the link. It works the same way, except for the points on this page.
-- Model suggestions have a spend limit per site. Past the limit the page says "Suggestions from the model are paused for this site until [time]. Rules still work." As with the install link, the developer pays for the calls, not the site.
+- Use one of the two on a site, not both: both keep pins, kinds of work, suggestions and jobs in the same issue properties of your requests, and each keeps its own floors.
+- Model suggestions have a smaller spend limit per site: $0.30 right after the app is installed, then $0.10 more each hour, at most $0.60 a UTC day and $2.00 in 30 days. The numbers in the README and in PRIVACY.md are for the install link. Past the limit the page says "Suggestions from the model are paused for this site until [time]. Rules still work." As with the install link, the developer pays for the calls, not the site.
 
 ## How to use it
 

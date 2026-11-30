@@ -2,12 +2,12 @@
 
 Floorpin is a Forge app for Jira Service Management. It runs on Atlassian's Forge platform. It has no servers of its own.
 
-Last updated: 28 November 2026.
+Last updated: 30 November 2026.
 
 ## What the app reads
 
 - Requests of the service project where you open the floor plan: key, summary, description, status, organizations, whether the request has an issue security level or restriction, and the issue properties listed below. Before the app adds a comment to a request (see below), it reads the latest comments of the request, so that the same comment is not added twice.
-- For a check by the model (see What leaves the site): the open requests of the project, read as the app and not as the person who started the check. These are up to 500 requests found by Jira search, and the requests of the sample building by their keys. Requests with an issue security level, or restricted to some roles, are left out: the check does not read them, and a firm's block in the portal does not list them.
+- For a check by the model (see What leaves the site): the open requests of the project, read as the app and not as the person who started the check. These are up to 500 requests found by Jira search, and the requests of the sample building by their keys. Requests with an issue security level, or restricted to some roles, are left out: Jira search returns them to the app with the others, and the app drops them at once. The model does not get them, the check writes no suggestion or kind of work on them, and a firm's block in the portal does not list them.
 - The floor plan images you upload. They are kept as attachments of one request in your project that the app creates for this purpose.
 - The organizations of the service project, to show which firm a kind of work goes to.
 - The users of the firms' organizations (the organizations in the building's table of kinds of work and firms). The app uses them to tell whether the person who opens the portal, opens a request there or marks a job done is a member of the firm, and whether the person who uses "View as" is in a sample firm now. It compares account IDs and keeps nothing of these lists.
@@ -70,4 +70,4 @@ These records also hold technical fields that describe the same things: for exam
 
 ## Contact
 
-Open an issue in this repository: https://github.com/works-on-my-box/floorpin/issues
+Open an issue in this repository: https://github.com/works-on-my-box/floorpin/issues. Privacy questions and requests: support@treadlehq.com.
