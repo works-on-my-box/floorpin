@@ -34,7 +34,7 @@ For the Forge apps Cold Read (for Confluence and Jira) and Floorpin (for Jira Se
 |---|---|
 | Name | Oleg Naryzhnykh |
 | Contact details for data protection | support@treadlehq.com |
-| Main address | The address in Provider's partner profile on the Atlassian Marketplace: https://marketplace.atlassian.com/vendors/693858223/ |
+| Main address | 3-5 Pham Van Dong, Vinh Phuoc, Nha Trang, Khanh Hoa 650000, Vietnam |
 | Provider activities | Provision of the Forge apps Cold Read and Floorpin, which run on Atlassian's Forge platform. |
 | Role | Processor |
 
