@@ -2,7 +2,7 @@
 
 One user, a site admin, does every step.
 
-The full walkthrough takes about 15 minutes. Short on time: steps 1–6 show the core loop in about 4 minutes; then step 10 and steps 11–12 show the tenant's side.
+The full walkthrough takes about 15 minutes. Short on time: steps 1–7 of "Try the sample" show the core loop, from the tenant's pin to the firm's "Mark job done", in about 5 minutes; then step 11 takes you out of the sample firm.
 
 ## What your site needs
 
@@ -19,16 +19,21 @@ The sample creates 30 requests in this project, 10 organizations (4 tenants, 6 f
 
 1. Click "Load sample building". In about a minute: "Sample building loaded in …" and two suggestions. If none appears, click "Check for shared causes", or see "If the model suggestions are paused" below.
 2. First: "5 open plumbing requests around one spot on Levels 2, 3 and 4", a "Likely one cause:" line, "One job for Tarnfield Plumbing & Heating instead of 5 call-outs." and a quote from each request. Below: "Suggested by Claude Sonnet 4.6 from the request texts and where they are pinned" (the model named on your site may differ). Click its title and switch between Levels 2, 3 and 4: the plumbing pins (P) stand at one spot, by the kitchen, on every floor.
-3. Click "Send as one job to Tarnfield Plumbing & Heating", then "Send". Under "Jobs" (below the suggestions; scroll down if you do not see it): "Job sent to Tarnfield Plumbing & Heating · 5 requests", "0 of 5 done". In Jira, each of the five now has the firm in **Organizations** and an internal comment.
-4. Second: "3 open HVAC requests close together on Level 4". Click "Send as one job to Tessmere Air", then "Send".
-5. Under that job, click "View as Tessmere Air in the portal". It adds you to the sample firm and opens the job in the portal, in a new tab. Within 20 seconds: "Job for Tessmere Air" with three requests and, under them, "Mark job done" (scroll down a little); the plan with their pins is below the button.
-6. Click "Mark job done": "Marked done · the building team will check it". Go back to the Floor plan tab: within 10 seconds, "3 of 3 done" with "Confirm" and "Return".
-7. Click "Return", type `The vent still rattles`, click "Return to Tessmere Air": "Returned · 0 of 3 done" and "1 return in the last 90 days".
-8. Reload the portal tab (a request page shows the job as it was when opened): "Returned by the building team · 0 of 3 done" and "Returned: The vent still rattles". Click "Mark job done".
-9. Go back to the Floor plan tab: "3 of 3 done". Click "Confirm": "Confirmed" and "1 return in the last 90 days".
-10. On the Floor plan tab, click "Stop viewing as Tessmere Air" to leave the firm.
-11. Now be the tenant (still signed in as yourself). In a new tab, open the Facilities portal (`https://<your-site>.atlassian.net/servicedesk/customer/portal/5` on a demo site) and choose **Report a maintenance issue**. Leave yourself in **Raise this request on behalf of** and fill the required fields. Under "Where on the floor", pick Level 3 and click the plan: "Pinned on Level 3". Click **Send**: the request page opens.
-12. Go back to the Floor plan tab and pick Level 3: within 10 seconds a new pin stands where you clicked, and "… requests on Level 3" under the plan goes up by one. Scroll up if the pin is out of view, and click it to see your request.
+
+**Rules and the model.** Rules, the same on every site: which requests are around one spot (on a floor and on the floors next to it), the title with its count, the firm, the "Not included" list, repeats and the warranty note. A group also needs one kind of work for its requests; that comes from a person, from the model ("suggested" in a pin's card), or from a request's own words ("by keywords").
+
+In this group the words alone give Plumbing for two of the five, the damp patch and the wet carpet. By its words the stained ceiling tile is Cleaning, the bubbling paint is Decorating, and the musty store room has no kind. The model reads the six requests of the place together, puts five in one group and leaves the light out; it also writes the "Likely one cause:" line, the quotes and the reason at the end of each "Not included" line. Its wording may differ from the video.
+
+3. Now be the tenant (still signed in as yourself). In a new tab, open the Facilities portal (`https://<your-site>.atlassian.net/servicedesk/customer/portal/5` on a demo site) and choose **Report a maintenance issue**. Leave yourself in **Raise this request on behalf of**, type `Water dripping from the kitchen ceiling` as the summary and fill the other required fields. Under "Where on the floor", pick Level 3 and click inside the kitchen, 3E, right of the middle of the plan, next to the label R2: "Pinned on Level 3". Click **Send**: the request page opens. Pinned away from the kitchen, or with no plumbing words such as "water", "dripping" or "leak", the request does not join the group in the next step.
+4. Go back to the Floor plan tab and pick Level 3: within 10 seconds a new pin (P) stands where you clicked, and the first suggestion says "6 open plumbing requests around one spot on Levels 2, 3 and 4" with "1 new request near this group since this suggestion" under it. Click "Check again". When "Checked for shared causes in …" shows, the model has read all six: a new "Likely one cause:" line and a quote from each request.
+5. Click "Send as one job to Tarnfield Plumbing & Heating", then "Send". Under "Jobs" (below the suggestions; scroll down if you do not see it): "Job sent to Tarnfield Plumbing & Heating · 6 requests", "0 of 6 done". In Jira, each of the six now has the firm in **Organizations** and an internal comment.
+6. Under that job, click "View as Tarnfield Plumbing & Heating in the portal". It adds you to the sample firm and opens the job in the portal, in a new tab. Within 20 seconds: "Job for Tarnfield Plumbing & Heating" with six requests and, under them, "Mark job done" (scroll down a little); the plan with their pins on Levels 2, 3 and 4 is below the button. If the job lists five, Jira search has not found your own request yet (see Limitations in the README): reload the portal tab after a minute.
+7. Click "Mark job done": "Marked done · the building team will check it". Go back to the Floor plan tab: within 10 seconds, "6 of 6 done" with "Confirm" and "Return".
+8. Click "Return", type `Level 3 is still wet`, click "Return to Tarnfield Plumbing & Heating": "Returned · 0 of 6 done" and "1 return in the last 90 days".
+9. Reload the portal tab (a request page shows the job as it was when opened): "Returned by the building team · 0 of 6 done" and "Returned: Level 3 is still wet". Click "Mark job done".
+10. Go back to the Floor plan tab: "6 of 6 done". Click "Confirm": "Confirmed" and "1 return in the last 90 days".
+11. On the Floor plan tab, click "Stop viewing as Tarnfield Plumbing & Heating" to leave the firm.
+12. Optional: the second suggestion, "3 open HVAC requests close together on Level 4". Click "Send as one job to Tessmere Air", then "Send".
 
 ## Your own floor (about 2 minutes)
 
@@ -43,12 +48,18 @@ The sample creates 30 requests in this project, 10 organizations (4 tenants, 6 f
 
 ## If the model suggestions are paused
 
-The model's spend limit per site grows by $0.10 each hour, up to $1.00 a UTC day. When it is used up: "Suggestions from the model are paused for this site until [time]. Rules still work." Rules still group requests ("Suggested by rules: place and kind of work"); set a kind of work in a pin's card if a group is missing.
+The model's spend limit per site grows by $0.10 each hour, up to $1.00 a UTC day. When it is used up: "Suggestions from the model are paused for this site until [time]. Rules still work." Switched off for your site by the developer: "Suggestions from the model are paused for this site. Rules still work." No model on your site: "Suggestions from the model are not available right now. Rules still work."
+
+Loaded without the model, the sample shows one suggestion, "3 open HVAC requests close together on Level 4" ("Suggested by rules: place and kind of work"), and by the kitchen "6 open requests around one spot." with "Kinds of work are not set."
+
+To get the first suggestion by rules, open three pins by the kitchen and pick Plumbing in each card: "Brown stain on ceiling tile in kitchen" on Level 2, "Musty smell in the store room" and "Paint bubbling on kitchen wall" on Level 4. The title becomes "5 open plumbing requests around one spot on Levels 2, 3 and 4", and every step from "Send as one job" on works the same.
+
+The "Likely one cause:" line, the quotes and "Check again" come only with the model.
 
 ## Remove the sample
 
-Click "More actions" (three dots), "Remove sample", and "Remove sample" in the dialog. Within 25 seconds: "Sample removed in 20 s". "Your own floors, pins and requests stay as they are." If you sent one of your own requests to a sample firm, that firm stays on the site with that request. Your step 11 request stays; its pin goes with the sample floor.
+Click "More actions" (three dots), "Remove sample", and "Remove sample" in the dialog. Within 25 seconds: "Sample removed in 20 s". "Your own floors, pins and requests stay as they are." If you sent one of your own requests to a sample firm, that firm stays on the site with that request. Your step 3 request stays; its pin goes with the sample floor.
 
 ## Your own firms (about 2 minutes)
 
-Facilities on a demo site has no organizations: add one first under **Customers**, **Organizations**, **Add organizations** (type a name, pick "(create new)"). Then click "Choose a firm" in the suggestion for your Level 5 requests, pick it for their kind of work and click "Save", then "Send as one job to …" and "Send". No such suggestion? Use "More actions", "Firms".
+Facilities on a demo site starts with no organizations: add one first under **Customers**, **Organizations**, **Add organizations** (type a name, pick "(create new)"). Then click "Choose a firm" in the suggestion for your Level 5 requests, pick it for their kind of work and click "Save", then "Send as one job to …" and "Send". No such suggestion? Use "More actions", "Firms".

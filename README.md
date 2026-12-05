@@ -1,6 +1,6 @@
 # Floorpin
 
-Floor plans with pins for the requests tenants send to a property management team in Jira Service Management.
+Floorpin is for property management teams in Jira Service Management. Tenants pin the spot on the floor plan; Floorpin finds which requests are one problem and sends them as one job to one firm.
 
 ![The floor plan of the sample building with pinned requests and a suggestion](docs/floor-plan.png)
 
