@@ -319,7 +319,14 @@ const BUILDING = {
 };
 const AT = '2026-11-22T03:00:00.000Z';
 const record = (issues) => async () => ({ issues });
-const portal = (accountId, loadRecord = record([])) => firmPortal(P, '46', accountId, BUILDING, loadRecord);
+const portal = (accountId, loadRecord = record([]), loadRecent) => firmPortal(P, '46', accountId, BUILDING, loadRecord, loadRecent);
+// the lines the call writes to the log
+async function logged(fn) {
+  const lines = [];
+  const orig = console.log;
+  console.log = (...a) => { lines.push(a.join(' ')); };
+  try { return [await fn(), lines]; } finally { console.log = orig; }
+}
 const shown = (r) => r.rows.map((x) => x.key).sort();
 const reads = () => j.s.log.filter((l) => /bulkfetch|search\/jql/.test(l));
 
@@ -349,11 +356,13 @@ test('the portal: a member of the firm sees the requests sent to it, not those o
 
 test('the portal: not a member of a firm — nothing, and no request is read', async () => {
   let loaded = 0;
+  let recentLoaded = 0;
   const rec = async () => { loaded += 1; return { issues: ['FPLAB-156'] }; };
-  assert.deepEqual(await portal(ME, rec), { firms: [] });
-  assert.deepEqual(await portal('', rec), { firms: [] });
-  assert.deepEqual(await firmPortal(P, '46', 'acc-tech', { ...BUILDING, trades: [] }, rec), { firms: [] });
-  assert.deepEqual([reads(), loaded], [[], 0]);
+  const fresh = async () => { recentLoaded += 1; return ['FPLAB-157']; };
+  assert.deepEqual(await portal(ME, rec, fresh), { firms: [] });
+  assert.deepEqual(await portal('', rec, fresh), { firms: [] });
+  assert.deepEqual(await firmPortal(P, '46', 'acc-tech', { ...BUILDING, trades: [] }, rec, fresh), { firms: [] });
+  assert.deepEqual([reads(), loaded, recentLoaded], [[], 0, 0]);
   // a member of a firm with nothing sent to it: no block either
   j.s.members[56].push(ME);
   assert.deepEqual((await portal(ME, rec)).firms, []);
@@ -381,6 +390,42 @@ test('the portal: a sample request the search does not see yet is shown; a key g
   // found both ways — each request once
   j.s.unindexed.clear();
   assert.deepEqual(shown(await portal(ME, rec)), ['FPLAB-156', 'FPLAB-157', 'FPLAB-158']);
+});
+
+test('the portal: a request of the last half hour the search does not see yet is shown by its key, and the log counts it', async () => {
+  j.s.members[57].push(ME);
+  j.add('FPLAB-163', { job: makeJob({ orgId: '57', lead: 'FPLAB-163', at: AT }) });
+  j.s.unindexed.add('FPLAB-163');
+  const [r, lines] = await logged(() => portal(ME, record([]), async () => ['FPLAB-163']));
+  assert.deepEqual(shown(r), ['FPLAB-156', 'FPLAB-157', 'FPLAB-158', 'FPLAB-163']);
+  assert.deepEqual(lines, ['[floorpin] firm: 1 new request(s) read by key ahead of the search']);
+  // without the recent keys the block does not have it: the test tells the two apart
+  assert.deepEqual(shown(await portal(ME, record([]))), ['FPLAB-156', 'FPLAB-157', 'FPLAB-158']);
+});
+
+test('the portal: a recent key is not shown without a job, at another firm, without the firm in the field, of another project, closed or the plans\' request', async () => {
+  j.s.members[57].push(ME);
+  j.add('FPLAB-170', { job: null, orgs: ['57'] });
+  j.add('FPLAB-171', { job: makeJob({ orgId: '56', lead: 'FPLAB-171', at: AT }), orgs: ['56', '57'] });
+  j.add('FPLAB-172', { orgs: ['52'] });
+  j.add('FAC-7', { project: '10006' });
+  j.add('FPLAB-173', { done: true });
+  j.add('FPLAB-9', { orgs: ['57'] }); // the plans' request
+  const keys = ['FPLAB-170', 'FPLAB-171', 'FPLAB-172', 'FAC-7', 'FPLAB-173', 'FPLAB-9'];
+  for (const k of keys) j.s.unindexed.add(k);
+  const [r, lines] = await logged(() => portal(ME, record([]), async () => [...keys, 'not a key', null]));
+  assert.deepEqual(shown(r), ['FPLAB-156', 'FPLAB-157', 'FPLAB-158']);
+  assert.deepEqual(lines, []);
+  // each was read, and only the well-formed keys
+  assert.ok(keys.every((k) => j.s.appFetched.includes(k)));
+  assert.ok(!j.s.appFetched.includes('not a key'));
+});
+
+test('the portal: a request from both the search and the recent keys is one row, and the log is silent', async () => {
+  j.s.members[57].push(ME);
+  const [r, lines] = await logged(() => portal(ME, record(['FPLAB-157']), async () => ['FPLAB-156', 'FPLAB-157']));
+  assert.deepEqual(r.rows.map((x) => x.key).sort(), ['FPLAB-156', 'FPLAB-157', 'FPLAB-158']);
+  assert.deepEqual(lines, []);
 });
 
 test('the portal: a request at the firm with an issue security level or an issue restriction is not shown', async () => {

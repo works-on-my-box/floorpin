@@ -263,33 +263,38 @@ export async function viewingState(record, accountId) {
 // ——— The firm in the portal ———
 // The block "Jobs for <firm>" on the portal page: only for a member of a firm of the building's trade table (checked
 // by the organization's list of users) that has requests sent to it; anyone else gets {firms: []} before a request is
-// read. The requests are read as the app, their keys from two places: a search by the Organizations field and the
-// keys of the sample record (the search misses requests of JSM on a fresh site for some minutes; the person's own
-// list of their organizations' requests missed a new organization for over ten minutes on 22 Nov). A request is
-// shown only while the project shares it with the firm: its job is at one of the person's firms, that same
-// organization is in its Organizations field, it is open, of this project and not the plans' request; a restricted
-// request (isRestricted in src/hints.js) is not shown.
-// loadRecord — the sample record sample:<projectId> (or null), read only for a member.
+// read. The requests are read as the app, their keys from three places: a search by the Organizations field, the
+// keys of the sample record and the keys of the requests of the last half hour, as on the plan page (the search
+// misses requests of JSM on a fresh site for some minutes; the person's own list of their organizations' requests
+// missed a new organization for over ten minutes on 22 Nov). A request is shown only while the project shares it
+// with the firm: its job is at one of the person's firms, that same organization is in its Organizations field, it
+// is open, of this project and not the plans' request; a restricted request (isRestricted in src/hints.js) is not
+// shown.
+// loadRecord — the sample record sample:<projectId> (or null), loadRecent — the keys of the record
+// recent:<projectId> younger than half an hour; both read only for a member.
 const fieldOrgs = (value) => (Array.isArray(value) ? value : [])
   .map((o) => (o && typeof o === 'object' ? o.id : o)).filter((id) => id != null).map(String);
 
-export async function firmPortal(projectId, portalId, accountId, building, loadRecord) {
+export async function firmPortal(projectId, portalId, accountId, building, loadRecord, loadRecent = async () => []) {
   const trades = [...new Set(((building && building.trades) || []).filter((t) => t && t.orgId != null).map((t) => String(t.orgId)))];
   if (!trades.length || !accountId) return { firms: [] };
   const member = await Promise.all(trades.map((id) => isMemberOf(id, accountId)));
   const mine = trades.filter((_, i) => member[i]);
   if (!mine.length) return { firms: [] };
   const field = await organizationsField();
-  const [found, record, desk] = await Promise.all([
-    firmRequestIds(projectId, mine, field, env.app()), loadRecord(), deskOrgNames(projectId, env.app()),
+  const [found, record, recent, desk] = await Promise.all([
+    firmRequestIds(projectId, mine, field, env.app()), loadRecord(), loadRecent(), deskOrgNames(projectId, env.app()),
   ]);
   const sampleKeys = ((record && record.issues) || []).filter((k) => typeof k === 'string' && KEY_RE.test(k));
-  const ids = [...new Set([...found, ...sampleKeys])];
+  const freshKeys = (recent || []).filter((k) => typeof k === 'string' && KEY_RE.test(k));
+  const ids = [...new Set([...found, ...sampleKeys, ...freshKeys])];
   const chunks = [];
   for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
-  const seen = new Set(); // a request can come both by id from the search and by key from the record
+  const seen = new Set(); // a request can come both by id from the search and by key from the records
   const issues = (await Promise.all(chunks.map((c) => issuesByKeys(c, env.app(), ['project', field])))).flat()
     .filter((i) => i && !seen.has(i.key) && seen.add(i.key));
+  const searched = new Set(found.map(String));
+  const unsearched = new Set(issues.filter((i) => !searched.has(String(i.id))).map((i) => i.key));
   const rows = issues
     .filter((i) => {
       const f = i.fields || {};
@@ -304,6 +309,8 @@ export async function firmPortal(projectId, portalId, accountId, building, loadR
       pin: pin && building.floors.some((f) => f.id === pin.floor) ? { floor: pin.floor, x: pin.x, y: pin.y } : null,
       job: { orgId: job.orgId, state: job.state, lead: job.lead || key, at: job.at, returnedAt: job.returnedAt || null, returnNote: job.returnNote || null },
     }));
+  const ahead = rows.filter((r) => freshKeys.includes(r.key) && unsearched.has(r.key)).length;
+  if (ahead) console.log(`[floorpin] firm: ${ahead} new request(s) read by key ahead of the search`);
   const firms = mine.filter((id) => rows.some((r) => r.job.orgId === id)).map((id) => ({ orgId: id, name: desk.names[id] || '' }));
   return { firms, rows: firms.length ? rows : [], floors: firms.length ? portalFloors(building) : [], portalId };
 }

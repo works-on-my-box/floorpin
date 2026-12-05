@@ -412,12 +412,13 @@ async function firmJobOf(projectId, key, properties, context) {
 // ——— The firm in the portal ———
 // The block "Jobs for <firm>" on the portal page (firmPortal in src/jobs.js): only for a member of a firm of the
 // building's trade table that has requests sent to it; for anyone else — nothing (the page draws no block). The
-// firm's requests are read as the app — by the Organizations field and the keys of the sample record — and shown
-// only while the project shares them with the firm's organization.
+// firm's requests are read as the app — by the Organizations field, the keys of the sample record and the keys of
+// the requests of the last half hour (recent:<projectId>, as on the plan page) — and shown only while the project
+// shares them with the firm's organization.
 define('portalJobs', async (req) => {
   const { projectId, portalId } = await portalScope(req);
   return firmPortal(projectId, portalId, req.context && req.context.accountId, await loadBuilding(projectId),
-    () => kvs.get(sampleKey(projectId)));
+    () => kvs.get(sampleKey(projectId)), async () => recentKeys(await kvs.get(recentKey(projectId)), Date.now()));
 });
 
 // "Mark done" (a request) and "Mark job done" (the requests of a job) from the portal.
