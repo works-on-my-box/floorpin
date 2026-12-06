@@ -422,6 +422,10 @@ html[data-color-mode="dark"] .fp-plan img { filter: brightness(0.92); }
 .fp-job-ring { flex: none; width: 12px; height: 12px; border: 3px solid var(--fp-pin-sent); border-radius: 50%; }
 .fp-confirm { margin-top: 8px; padding: 8px; border-radius: var(--fp-radius); background: var(--ds-background-neutral, #091E420F); }
 .fp-confirm-actions { display: flex; gap: 8px; margin-top: 8px; }
+/* The column is 272 px wide: a button with a firm's name ("Stop viewing as …", "Return to …", "Send to …") wraps
+   its label to a second line instead of running past the column */
+.fp-side .fp-btn--small { max-width: 100%; height: auto; min-height: 24px; padding-top: 2px; padding-bottom: 2px; white-space: normal; text-align: left; }
+.fp-side .fp-confirm-actions { flex-wrap: wrap; }
 
 /* Узкий экран */
 @media (max-width: 480px) {

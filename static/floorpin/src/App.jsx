@@ -169,25 +169,25 @@ export default function App({ ctx }) {
       // после загрузки — первый этаж примера; после уборки — как было запомнено
       const first = job.op === 'load' && job.state === 'done' && summary && summary.firstFloor;
       if (first) remembered.set(floorMemo, first);
-      load(true);
+      return load(true);
     },
   });
 
   const loadSuggest = useCallback(() => {
-    call('suggestState')
+    return call('suggestState')
       .then((r) => setSuggest({ record: r.record || null, model: r.model || null }))
       .catch((e) => { console.warn('[floorpin] suggestions', e); setSuggest({ record: null, model: { reason: 'unavailable' } }); });
   }, []);
 
   const loadViewing = useCallback(() => {
-    call('viewAsState')
+    return call('viewAsState')
       .then((r) => setViewing({ firms: r.firms || [], portalPath: r.portalPath || null }))
       .catch((e) => { console.warn('[floorpin] view as', e); setViewing({ firms: [], portalPath: null }); });
   }, []);
 
   const loadFirms = useCallback(() => {
     const t0 = performance.now();
-    call('listFirms')
+    return call('listFirms')
       .then((r) => { setOrgs(r.orgs || {}); document.body.dataset.firmsMs = String(Math.round(performance.now() - t0)); })
       .catch((e) => { console.warn('[floorpin] firms', e); setOrgs({}); });
   }, []);
@@ -196,10 +196,8 @@ export default function App({ ctx }) {
     if (!quiet) setPhase('loading');
     closedAsked.current = false;
     setClosed({ rows: [], ms: null });
-    loadIssues();
-    loadFirms();
-    loadSuggest();
-    loadViewing();
+    // read alongside the building; after a check "Checked for shared causes in …" waits for them (Sample.jsx)
+    const reads = Promise.all([loadIssues(), loadFirms(), loadSuggest(), loadViewing()]);
     try {
       const r = await call('getBuilding');
       setBuilding(r.building);
@@ -216,6 +214,7 @@ export default function App({ ctx }) {
       setLoadError(e.message);
       setPhase('error');
     }
+    await reads;
   }, [floorMemo, loadIssues, loadFirms, loadSuggest, loadViewing, showFloor]);
 
   useEffect(() => { load(); }, [load]);

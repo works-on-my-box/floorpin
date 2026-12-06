@@ -18,11 +18,13 @@ export function useSample({ initialJob, onFinished }) {
   finished.current = onFinished;
   const clicked = useRef(0);
 
-  const end = useCallback((next, sample) => {
-    setJob(null);
+  // After a check the page first reads the suggestions again: "Checked for shared causes in …" shows with the new ones.
+  const end = useCallback(async (next, sample) => {
     console.info('[floorpin] sample', next.op, next.state, `${next.ms} ms`, JSON.stringify(next.phases || {}), next.refused ? JSON.stringify(next.refused) : '');
+    const reread = finished.current(next, sample);
+    if (next.op === 'check') await reread;
+    setJob(null);
     setResult({ kind: next.state === 'done' ? 'done' : 'failed', job: next });
-    finished.current(next, sample);
   }, []);
 
   // Шаг уборки от имени нажавшего; вызов укладывается в ≈20 с — если организаций больше, страница зовёт ещё раз.
