@@ -58,7 +58,7 @@ The "Likely one cause:" line, the quotes and "Check again" come only with the mo
 
 ## Remove the sample
 
-Click "More actions" (three dots), "Remove sample", and "Remove sample" in the dialog. Within 25 seconds: "Sample removed in 20 s". "Your own floors, pins and requests stay as they are." If you sent one of your own requests to a sample firm, that firm stays on the site with that request. Your step 3 request stays; its pin goes with the sample floor.
+Click "More actions" (three dots) and "Remove sample"; the dialog says "Your own floors, pins and requests stay as they are." Click "Remove sample" in it. Within 25 seconds: "Sample removed in 20 s". If you sent one of your own requests to a sample firm, that firm stays on the site with that request: after step 5, "Kept: Tarnfield Plumbing & Heating — used by 1 other request". Your step 3 request stays; its pin goes with the sample floor.
 
 ## Your own firms (about 2 minutes)
 
