@@ -2,7 +2,7 @@
 
 Floorpin is a Forge app for Jira Service Management. It runs on Atlassian's Forge platform. It has no servers of its own.
 
-Last updated: 30 November 2026.
+Last updated: 9 December 2026.
 
 ## What the app reads
 
