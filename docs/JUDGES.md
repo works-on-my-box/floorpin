@@ -6,7 +6,7 @@ The full walkthrough takes about 15 minutes. Short on time: steps 1–7 of "Try 
 
 ## What your site needs
 
-Jira Service Management Cloud with a service project (**Facilities** on a `forge site provision` demo site), Forge LLMs for model suggestions (on the demo sites tested it was available with nothing to switch on), and site admin rights. No keys, no settings.
+Jira Service Management Cloud with a service project (**Facilities** on a `forge site provision` demo site), Forge LLMs for model suggestions (on the demo sites tested it was available with nothing to switch on), and site admin rights. You also need project administrator rights to load and remove the sample and choose the firms. No keys, no settings.
 
 ## Install
 

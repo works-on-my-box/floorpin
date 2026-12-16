@@ -67,6 +67,6 @@ No account IDs, names or email addresses are stored; nothing goes to servers of 
 
 ## Codegeist 2026
 
-Built on Forge for Codegeist 2026, category Specialized Industries. The source code will be published in this repository with the submission.
+Built on Forge for Codegeist 2026, category Specialized Industries. The source code is in this repository.
 
 Questions and problems: open an issue in this repository.
