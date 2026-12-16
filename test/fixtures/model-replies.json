@@ -1,0 +1,99 @@
+{
+ "note": "Replies of claude-sonnet-4-6 at temperature 0 to the requests of the sample building (21.11.2026): the place of MH-01 (G1), the place of MH-22 (G2), and the kinds of work in two batches.",
+ "G1": {
+  "choices": [
+   {
+    "finish_reason": "tool_use",
+    "message": {
+     "role": "assistant",
+     "content": [],
+     "tool_calls": [
+      {
+       "type": "function",
+       "function": {
+        "name": "submit_groups",
+        "arguments": "{\"groups\":[{\"keys\":[\"MH-01\",\"MH-11\",\"MH-12\",\"MH-20\",\"MH-21\"],\"kind\":\"plumbing\",\"cause\":\"A leak in the kitchen area on Level 3 or above likely causing water damage across multiple floors, from ceiling stains on Level 2 to damp walls, soaked carpet, and paint bubbling on Levels 3–4.\",\"quotes\":[{\"key\":\"MH-01\",\"quote\":\"ceiling tiles above the kitchen counter has a brown ring on it, and it looks bigger than it was\"},{\"key\":\"MH-11\",\"quote\":\"wall behind the kitchen units has a dark damp patch near the floor. It feels cold and wet to the touch\"},{\"key\":\"MH-12\",\"quote\":\"carpet tiles just outside the kitchen door are soaked\"},{\"key\":\"MH-20\",\"quote\":\"boxes on the bottom shelf have gone soft\"},{\"key\":\"MH-21\",\"quote\":\"paint low down on the kitchen wall has bubbled up and flakes off when you touch it\"}]}],\"notIncluded\":[{\"key\":\"MH-13\",\"reason\":\"Describes a failed light fitting only; no sign of water or damp in its own text.\"}]}"
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "usage": {
+   "input_tokens": 1987,
+   "output_tokens": 315
+  }
+ },
+ "G2": {
+  "choices": [
+   {
+    "finish_reason": "tool_use",
+    "message": {
+     "role": "assistant",
+     "content": [],
+     "tool_calls": [
+      {
+       "type": "function",
+       "function": {
+        "name": "submit_groups",
+        "arguments": "{\"groups\":[{\"keys\":[\"MH-22\",\"MH-23\",\"MH-24\"],\"kind\":\"hvac\",\"cause\":\"Likely a shared cooling failure on Level 4, possibly a single HVAC zone or chiller serving the south-west area of the floor.\",\"quotes\":[{\"key\":\"MH-22\",\"quote\":\"gets stuffy and warm every afternoon, even with the air conditioning on\"},{\"key\":\"MH-23\",\"quote\":\"it is still too hot to work in there. Is the cooling actually reaching this room?\"},{\"key\":\"MH-24\",\"quote\":\"the air coming out is not cold. The room gets uncomfortable within half an hour\"}]}],\"notIncluded\":[{\"key\":\"MH-07\",\"reason\":\"Isolated cleaning issue; no link to other requests.\"},{\"key\":\"MH-16\",\"reason\":\"Glazing/weatherproofing issue specific to a window; no matching requests.\"},{\"key\":\"MH-18\",\"reason\":\"Cracked glass panel; isolated glazing issue with no matching requests.\"}]}"
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "usage": {
+   "input_tokens": 2027,
+   "output_tokens": 276
+  }
+ },
+ "kinds1": {
+  "choices": [
+   {
+    "finish_reason": "tool_use",
+    "message": {
+     "role": "assistant",
+     "content": [],
+     "tool_calls": [
+      {
+       "type": "function",
+       "function": {
+        "name": "submit_kinds",
+        "arguments": "{\"kinds\":[{\"key\":\"MH-02\",\"kind\":\"joinery\",\"unsure\":false},{\"key\":\"MH-03\",\"kind\":\"joinery\",\"unsure\":false},{\"key\":\"MH-04\",\"kind\":\"joinery\",\"unsure\":false},{\"key\":\"MH-05\",\"kind\":\"hvac\",\"unsure\":true},{\"key\":\"MH-06\",\"kind\":\"glazing\",\"unsure\":false},{\"key\":\"MH-07\",\"kind\":\"cleaning\",\"unsure\":false},{\"key\":\"MH-08\",\"kind\":\"electrical\",\"unsure\":false},{\"key\":\"MH-09\",\"kind\":\"decorating\",\"unsure\":false},{\"key\":\"MH-10\",\"kind\":\"plumbing\",\"unsure\":false},{\"key\":\"MH-13\",\"kind\":\"electrical\",\"unsure\":false},{\"key\":\"MH-14\",\"kind\":\"other\",\"unsure\":true}]}"
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "usage": {
+   "input_tokens": 1515,
+   "output_tokens": 296
+  }
+ },
+ "kinds2": {
+  "choices": [
+   {
+    "finish_reason": "tool_use",
+    "message": {
+     "role": "assistant",
+     "content": [],
+     "tool_calls": [
+      {
+       "type": "function",
+       "function": {
+        "name": "submit_kinds",
+        "arguments": "{\"kinds\":[{\"key\":\"MH-15\",\"kind\":\"decorating\",\"unsure\":false},{\"key\":\"MH-16\",\"kind\":\"glazing\",\"unsure\":true},{\"key\":\"MH-17\",\"kind\":\"electrical\",\"unsure\":true},{\"key\":\"MH-18\",\"kind\":\"glazing\",\"unsure\":false},{\"key\":\"MH-19\",\"kind\":\"cleaning\",\"unsure\":false},{\"key\":\"MH-25\",\"kind\":\"electrical\",\"unsure\":true},{\"key\":\"MH-26\",\"kind\":\"electrical\",\"unsure\":false},{\"key\":\"MH-27\",\"kind\":\"plumbing\",\"unsure\":false},{\"key\":\"MH-28\",\"kind\":\"joinery\",\"unsure\":false},{\"key\":\"MH-29\",\"kind\":\"decorating\",\"unsure\":false},{\"key\":\"MH-30\",\"kind\":\"cleaning\",\"unsure\":false}]}"
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "usage": {
+   "input_tokens": 1521,
+   "output_tokens": 295
+  }
+ }
+}

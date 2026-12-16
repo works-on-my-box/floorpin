@@ -1,0 +1,85 @@
+modules:
+  jira:projectPage:
+    - key: floorpin-floor-plan
+      resource: main
+      resolver:
+        function: resolver
+      title: Floor plan
+      icon: resource:main;icon.svg
+  jiraServiceManagement:portalRequestCreatePropertyPanel:
+    - key: floorpin-portal-create
+      resource: main
+      resolver:
+        function: resolver
+      unlicensedAccess:
+        - customer
+        - unlicensed
+  jiraServiceManagement:portalRequestDetail:
+    - key: floorpin-portal-request
+      resource: main
+      resolver:
+        function: resolver
+      title: Where on the floor
+      unlicensedAccess:
+        - customer
+        - unlicensed
+  jiraServiceManagement:portalSubheader:
+    - key: floorpin-portal-jobs
+      resource: main
+      resolver:
+        function: resolver
+      pages:
+        - portal
+      unlicensedAccess:
+        - customer
+        - unlicensed
+  trigger:
+    - key: floorpin-request-created
+      function: on-created
+      events:
+        - avi:jira:created:issue
+      filter:
+        ignoreSelf: true
+    - key: floorpin-installed
+      function: on-installed
+      events:
+        - avi:forge:installed:app
+  llm:
+    - key: floorpin-llm
+      model:
+        - claude
+  consumer:
+    - key: floorpin-sample-consumer
+      queue: floorpin-sample
+      function: sample-worker
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: on-created
+      handler: index.onIssueCreated
+    - key: on-installed
+      handler: index.onInstalled
+    - key: sample-worker
+      handler: index.sampleWorker
+      timeoutSeconds: 300
+resources:
+  - key: main
+    path: static/floorpin/build
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - storage:app
+    - read:servicedesk-request
+    - write:servicedesk-request
+    - manage:servicedesk-customer
+app:
+  package:
+    extraFiles:
+      - sample/marrowby-house.json
+      - sample/level-?.png
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/8271e83f-7a5d-4796-9951-f3f2ad5c1500

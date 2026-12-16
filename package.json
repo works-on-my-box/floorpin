@@ -1,0 +1,28 @@
+{
+  "name": "floorpin",
+  "version": "0.1.0",
+  "description": "Floorpin: open service requests as pins on your floor plans, in Jira Service Management",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "build": "node static/floorpin/build.mjs",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test"
+  },
+  "dependencies": {
+    "@forge/api": "8.5.0",
+    "@forge/bridge": "7.3.0",
+    "@forge/events": "3.0.10",
+    "@forge/feature-flags": "2.0.10",
+    "@forge/kvs": "2.1.2",
+    "@forge/llm": "1.0.10",
+    "@forge/resolver": "2.0.2",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  },
+  "overrides": {
+    "prosemirror-view": "1.44.0"
+  }
+}
