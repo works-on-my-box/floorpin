@@ -18,7 +18,7 @@ Jira Service Management Cloud with a service project (**Facilities** on a `forge
 The sample creates 30 requests in this project, 10 organizations (4 tenants, 6 firms) and a request holding the plan images; "Remove sample" takes them away.
 
 1. Click "Load sample building". In about a minute: "Sample building loaded in …" and two suggestions. If none appears, click "Check for shared causes", or see "If the model suggestions are paused" below.
-2. First: "5 open plumbing requests around one spot on Levels 2, 3 and 4", a "Likely one cause:" line, "One job for Tarnfield Plumbing & Heating instead of 5 call-outs." and a quote from each request. Below: "Suggested from the request texts and where they are pinned". Click its title and switch between Levels 2, 3 and 4: the plumbing pins (P) stand at one spot, by the kitchen, on every floor.
+2. First: "5 open plumbing requests around one spot on Levels 2, 3 and 4", a "Likely one cause:" line, "One job for Tarnfield Plumbing & Heating instead of 5 call-outs." and a quote from each request. Below: "Suggested by Claude Sonnet 4.6 from the request texts and where they are pinned" (the model named on your site may differ). Click its title and switch between Levels 2, 3 and 4: the plumbing pins (P) stand at one spot, by the kitchen, on every floor.
 
 **Rules and the model.** Rules, the same on every site: which requests are around one spot (on a floor and on the floors next to it), the title with its count, the firm, the "Not included" list, repeats and the warranty note. A group also needs one kind of work for its requests; that comes from a person, from the model ("suggested" in a pin's card), or from a request's own words ("by keywords").
 
