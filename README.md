@@ -29,7 +29,7 @@ In a service project, open **Floor plan** in the project's sidebar items and cli
 
 ## Model
 
-The shared-cause suggestions come from a model called through Forge LLMs, Atlassian's API for [Atlassian-hosted models](https://developer.atlassian.com/platform/forge/runtime-reference/forge-llms-api/): the first of Claude Sonnet 4.6, Claude Sonnet 5 and Claude Haiku 4.5 active for the site, at temperature 0 where accepted. Each suggestion names the model. Only "Load sample building", "Check for shared causes" and "Check again" call it.
+The shared-cause suggestions come from a model called through Forge LLMs, Atlassian's API for [Atlassian-hosted models](https://developer.atlassian.com/platform/forge/runtime-reference/forge-llms-api/): the first preferred model active for the site, at temperature 0 where accepted. Only "Load sample building", "Check for shared causes" and "Check again" call it.
 
 For each place of three or more open pinned requests, the model gets the floor names, up to five plan labels per floor and, per request, key, floor, room label, kind of work if a person set it, title and the first 600 characters of the description. Requests without a kind of work go in batches of up to 20 with key, title and those 600 characters. No plan images, pin positions, reporters, comments, attachments or organizations. Quotes are kept only if found word for word.
 
