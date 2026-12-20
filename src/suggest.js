@@ -9,6 +9,15 @@ import {
 
 export const suggestKey = (projectId) => `suggest:${projectId}`;
 
+// Names people know for the model IDs (MODEL_PREFERENCE in src/model.js); an ID not in the table is shown as it is.
+const MODEL_NAMES = {
+  'claude-sonnet-5': 'Claude Sonnet 5',
+  'claude-sonnet-4-6': 'Claude Sonnet 4.6',
+  'claude-haiku-4-5': 'Claude Haiku 4.5',
+  'claude-haiku-4-5-20251001': 'Claude Haiku 4.5',
+};
+export const modelName = (id) => MODEL_NAMES[id] || String(id ?? '');
+
 const isObj = (o) => o !== null && typeof o === 'object' && !Array.isArray(o);
 const sameSet = (a, b) => a.length === b.length && a.every((k) => b.includes(k));
 const overlap = (a, b) => a.filter((k) => b.includes(k)).length;
@@ -121,7 +130,7 @@ export function pageSuggestions(rows, building, orgNames, record) {
       notIncluded: g.notIncluded.map((x) => (reasons.has(x.key)
         ? { ...x, reason: reasons.get(x.key), text: `Not included: ${x.key} ${summary.get(x.key) || ''} — ${reasons.get(x.key)}` }
         : x)),
-      source: `Suggested from the request texts and where they are pinned${hint.at ? ` · ${formatDate(hint.at.slice(0, 10))}` : ''}. It does not see the plan image.`,
+      source: `Suggested by ${modelName(hint.model)} from the request texts and where they are pinned${hint.at ? ` · ${formatDate(hint.at.slice(0, 10))}` : ''}. It does not see the plan image.`,
       stale: place.state === 'stale' ? { lines: staleLines(place, hint), again: hint.group[0] } : null,
     };
   });

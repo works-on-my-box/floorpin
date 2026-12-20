@@ -188,7 +188,7 @@ test('what the page shows after the check: G1 and G2 with the cause, a quote of 
     'paint low down on the kitchen wall has bubbled up and flakes off when you touch it',
   ]);
   assert.deepEqual(g1.notIncluded.map((x) => x.text), ['Not included: MH-13 Light out above the kitchen counter — Describes a failed light fitting only; no sign of water or damp in its own text.']);
-  assert.equal(g1.source, 'Suggested from the request texts and where they are pinned · 21 Nov 2026. It does not see the plan image.');
+  assert.equal(g1.source, 'Suggested by Claude Sonnet 4.6 from the request texts and where they are pinned · 21 Nov 2026. It does not see the plan image.');
   assert.equal(g1.stale, null);
   assert.deepEqual(g1.firm, { orgId: ORG.tarnfield, name: 'Tarnfield Plumbing & Heating' });
   assert.equal(g2.title, '3 open HVAC requests close together on Level 4');
