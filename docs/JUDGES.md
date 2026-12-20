@@ -48,7 +48,7 @@ In this group the words alone give Plumbing for two of the five, the damp patch 
 
 ## If the model suggestions are paused
 
-The model's spend limit per site grows by $0.10 each hour, up to $1.00 a UTC day. When it is used up: "Suggestions from the model are paused for this site until [time]. Rules still work." Switched off for your site by the developer: "Suggestions from the model are paused for this site. Rules still work." No model on your site: "Suggestions from the model are not available right now. Rules still work."
+The model's spend limit per site is $0.60 after install and grows by $0.10 each hour, up to $1.00 a UTC day. When it is used up: "Suggestions from the model are paused for this site until [time]. Rules still work." Switched off for your site by the developer: "Suggestions from the model are paused for this site. Rules still work." No model on your site: "Suggestions from the model are not available right now. Rules still work."
 
 Loaded without the model, the sample shows one suggestion, "3 open HVAC requests close together on Level 4" ("Suggested by rules: place and kind of work"), and by the kitchen "6 open requests around one spot." with "Kinds of work are not set."
 
